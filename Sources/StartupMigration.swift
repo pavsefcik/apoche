@@ -58,8 +58,12 @@ enum StartupMigration {
             log.append("import lastPickedPath")
         }
 
-        defaults.set(true, forKey: migratedKey)
-        log.append("done")
+        if log.contains(where: { $0.hasPrefix("FAIL") }) {
+            log.append("incomplete: will retry next launch")
+        } else {
+            defaults.set(true, forKey: migratedKey)
+            log.append("done")
+        }
 
         for line in log {
             AppDelegate.appendLogLine("migration: \(line)", to: "migration-log.txt")

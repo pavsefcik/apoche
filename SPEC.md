@@ -63,9 +63,10 @@ apoche/
 4. sign **inside-out**: `codesign --force --sign <identity> --entitlements Extension/FinderSync.entitlements` on the `.appex`, then on the `.app`
 5. fail loudly on any error; print the resulting paths
 
-Compiled into both targets (as in alt-right's pbxproj): `NewFileType.swift`, `ShortcutConfig.swift`,
-`FinderAction.swift`. The appex is sandboxed and cannot read `shortcuts.json`, so the
-distributed-notification cache in `ShortcutConfig` is load-bearing — keep it.
+Compiled into both targets: `NewFileType.swift`, `ShortcutConfig.swift`, `Shared/FinderMenu.swift`.
+`FinderAction.swift` is app-only: it references `AppDelegate.urlScheme`, which the extension does not
+have. The appex is sandboxed and cannot read `shortcuts.json`, so the distributed-notification cache
+in `ShortcutConfig` is load-bearing — keep it.
 
 `install.sh`: build → quit running copy → `ditto` to `/Applications/Apoché.app` → remove other
 copies of the bundle id → `pluginkit -a …/FinderSync.appex` + `pluginkit -e use -i
@@ -133,7 +134,7 @@ If `lastMode == .archicad` and Archicad is not installed → fall back to `.book
 | `↑ ↓` `j k` | move selection |
 | `↩` | open / switch / commit |
 | `1–9` | pick row n and commit |
-| `esc` | clear search if non-empty, else inline editor cancel, else close HUD |
+| `esc` | inline editor cancel, else delete-mode end, else clear search if non-empty, else close HUD |
 | `r` | reload the current face |
 | `A B P C` | switch mode |
 | `S` | Save as Bookmark (§5) |

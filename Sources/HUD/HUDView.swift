@@ -58,7 +58,7 @@ struct HUDView: View {
             Text(headerMeta)
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
-            Text("\u{2318}\u{2325}A")
+            Text(Settings.shared.launcher.display)
                 .font(.system(size: 11, weight: .medium, design: .rounded))
                 .foregroundStyle(.tertiary)
             Button(action: onShowMenu) {
@@ -89,7 +89,7 @@ struct HUDView: View {
 
     @ViewBuilder
     private var content: some View {
-        if let request = model.bookmarks.editor {
+        if let request = model.bookmarks.editor, model.isEditorOpen {
             BookmarkEditorView(
                 store: model.bookmarks.store,
                 existing: request.bookmark,

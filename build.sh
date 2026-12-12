@@ -32,11 +32,18 @@ echo "==> Compiling Finder Sync extension"
 # The appex module may not be named FinderSync: `import FinderSync` would become
 # a self-import and FIFinderSync would vanish. Its principal class is therefore
 # ApocheFinderSync.FinderSync in Extension/Info.plist.
+# The extension carries its own Localized.swift (a second L symbol cannot share
+# a module) and shares the menu model + file types + shortcut cache with the app.
+# FinderAction is app-only: it references AppDelegate.urlScheme.
+# shellcheck disable=SC2046
 swiftc -O -swift-version 5 -target "$TARGET" \
   -module-name ApocheFinderSync -application-extension \
   -framework AppKit -framework FinderSync -framework Carbon \
   -Xlinker -e -Xlinker _NSExtensionMain \
-  Extension/FinderSync.swift \
+  $(find Extension -name '*.swift') \
+  Sources/Finder/NewFileType.swift \
+  Sources/Finder/ShortcutConfig.swift \
+  Sources/Shared/FinderMenu.swift \
   -o "$APPEX/Contents/MacOS/FinderSync"
 
 echo "==> Assembling bundle"

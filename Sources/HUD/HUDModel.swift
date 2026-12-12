@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// State of the single HUD panel: the active face, the Archicad instances, the
@@ -47,6 +48,8 @@ final class HUDModel: ObservableObject {
     var commitHandler: ((ACInstance) -> Void)?
     var modeHandler: ((Mode) -> Void)?
 
+    private var editorObserver: AnyCancellable?
+
     /// The Archicad face is reachable when Archicad is installed; `--demo-rows`
     /// additionally unlocks it for layout QA on machines without Archicad.
     var archicadAvailable: Bool { archicadInstalled || demoRows != nil }
@@ -62,11 +65,22 @@ final class HUDModel: ObservableObject {
         } else {
             mode = available ? .archicad : .bookmarks
         }
+
+        // The inline editor needs the tall list-face layout even when it is
+        // opened from the compact Archicad face.
+        editorObserver = bookmarks.$editor.sink { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.modeHandler?(self.mode)
+            }
+        }
     }
+
+    var isEditorOpen: Bool { bookmarks.editor != nil }
 
     // MARK: Dimensions
 
-    var panelWidth: CGFloat { mode == .archicad ? 480 : 600 }
+    var panelWidth: CGFloat { mode == .archicad && !isEditorOpen ? 480 : 600 }
 
     var archicadRows: Int { max(instances.count, 1) }
 
@@ -74,7 +88,8 @@ final class HUDModel: ObservableObject {
     /// 8 + 56·n + 8 with its 1 pt separator folded into the top padding, so the
     /// total is exactly 43 + 8 + 56·n + 8 + 66.
     var contentHeight: CGFloat {
-        mode == .archicad ? 15 + 56 * CGFloat(archicadRows) : 480
+        guard !isEditorOpen, mode == .archicad else { return 480 }
+        return 15 + 56 * CGFloat(archicadRows)
     }
 
     var panelHeight: CGFloat { 43 + 1 + contentHeight + 66 }

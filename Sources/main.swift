@@ -54,6 +54,40 @@ func quitRunningCopies() {
     }
 }
 
+/// Prints the Finder context menu the extension contributes. The descriptors
+/// come from `FinderMenu`, which is compiled into both targets, so this is the
+/// same list the extension turns into NSMenu items.
+func runMenuSelfTest() -> Bool {
+    var flat: [FinderMenuItem] = []
+
+    func walk(_ items: [FinderMenuItem], indent: String) {
+        for item in items {
+            print("\(indent)\(item.title) — \(item.action.rawValue)")
+            flat.append(item)
+            walk(item.children, indent: indent + "  ")
+        }
+    }
+
+    print(FinderMenu.title)
+    walk(FinderMenu.items, indent: "  ")
+
+    let text = ([FinderMenu.title] + flat.flatMap { [$0.title, $0.action.rawValue] })
+        .joined(separator: "\n")
+        .lowercased()
+    let rebranded = !text.contains("alt right") && !text.contains("altright")
+
+    if flat.isEmpty {
+        print("FAIL  menu is empty")
+        return false
+    }
+    if !rebranded {
+        print("FAIL  menu contains an Alt Right string")
+        return false
+    }
+    print("· \(flat.count) menu items")
+    return true
+}
+
 @MainActor
 func runSelfTest() -> Bool {
     var failures = 0
@@ -125,6 +159,31 @@ func runSelfTest() -> Bool {
     let combo = Settings.shared.launcher
     check("hotkey", GlobalHotKey.isAvailable(combo), combo.display)
 
+    let shortcuts = ShortcutConfig.load()
+    check("finder shortcuts", shortcuts == .standard,
+          "\(shortcuts.copyPath.display) \(shortcuts.pastePath.display) \(shortcuts.mergeWindows.display)")
+
+    // Real focus, not synthesised keystrokes: the panel must be key while it is
+    // open, and each list face must put the search field's editor in front.
+    let frontmostBefore = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
+    print("· frontmost before: \(frontmostBefore)")
+    for mode in [HUDModel.Mode.bookmarks, .paths, .copies] {
+        hud.show(mode: mode)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        if let report = hud.focusReport() {
+            let fieldEditor = report.firstResponder.contains("Text")
+            check("focus \(mode.rawValue)",
+                  report.isKeyWindow && fieldEditor && report.canBecomeKey,
+                  "key=\(report.isKeyWindow) responder=\(report.firstResponder) canBecomeKey=\(report.canBecomeKey)")
+        } else {
+            check("focus \(mode.rawValue)", false, "panel missing")
+        }
+        hud.hide(restoringFocus: true)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+    }
+    let frontmostAfter = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
+    print("· frontmost after: \(frontmostAfter)")
+
     return failures == 0
 }
 
@@ -146,6 +205,10 @@ if arguments.contains("--list") {
         print("\(instance.pid)\t\(instance.project)\t\(instance.memoryLabel)")
     }
     exit(0)
+}
+
+if arguments.contains("--menu-selftest") {
+    exit(runMenuSelfTest() ? 0 : 1)
 }
 
 if arguments.contains("--selftest") {

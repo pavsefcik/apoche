@@ -59,6 +59,32 @@ else
 fi
 
 echo
+echo "===== appex codesign"
+if codesign --verify --deep --strict "$APPEX"; then
+  pass "appex codesign"
+else
+  fail "appex codesign"
+fi
+
+echo
+echo "===== --menu-selftest"
+if "$BINARY" --menu-selftest; then
+  pass "--menu-selftest"
+else
+  fail "--menu-selftest"
+fi
+
+echo
+echo "===== pluginkit"
+PLUGIN="$("pluginkit" -m -i com.pavel.apoche.FinderSync 2>/dev/null || true)"
+echo "$PLUGIN"
+if printf '%s' "$PLUGIN" | grep -q "com.pavel.apoche.FinderSync"; then
+  pass "pluginkit registration"
+else
+  fail "pluginkit registration"
+fi
+
+echo
 echo "===== --version"
 VERSION="$("$BINARY" --version 2>&1)"
 echo "$VERSION"

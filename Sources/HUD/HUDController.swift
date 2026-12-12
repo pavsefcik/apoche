@@ -260,6 +260,27 @@ final class HUDController: NSObject {
         return panel
     }
 
+    /// Self-test snapshot of the panel's focus state: the HUD must be the key
+    /// window while open, and a list face must have the search field's editor
+    /// as first responder.
+    struct FocusReport {
+        let isKeyWindow: Bool
+        let firstResponder: String
+        let canBecomeKey: Bool
+        let acceptsFirstResponder: Bool
+    }
+
+    func focusReport() -> FocusReport? {
+        guard let panel else { return nil }
+        let responder = panel.firstResponder.map { String(describing: type(of: $0)) } ?? "nil"
+        return FocusReport(
+            isKeyWindow: panel.isKeyWindow,
+            firstResponder: responder,
+            canBecomeKey: panel.canBecomeKey,
+            acceptsFirstResponder: panel.acceptsFirstResponder
+        )
+    }
+
     /// Self-test hook: the panel exists and carries the SPEC §3 configuration.
     func panelIsConfigured() -> Bool {
         let panel = ensurePanel()
@@ -343,6 +364,14 @@ final class HUDController: NSObject {
             if optionCommand, let mode = mode(for: event) {
                 model.bookmarks.dismissEditor()
                 model.selectMode(mode, force: true)
+                return true
+            }
+            if optionCommand,
+               event.charactersIgnoringModifiers?.lowercased() == "s" {
+                // ⌥S is a command in every state: leave the form and start the
+                // Save as Bookmark flow for the face underneath.
+                model.bookmarks.dismissEditor()
+                model.saveBookmark()
                 return true
             }
             return false

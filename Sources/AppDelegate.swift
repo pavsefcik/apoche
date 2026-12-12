@@ -12,6 +12,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var hotKey: GlobalHotKey?
     private var keyTapTimer: Timer?
+    private var launchComplete = false
+    private var pendingURLs: [String] = []
 
     override init() {
         super.init()
@@ -28,9 +30,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         BookmarkCoordinator.shared.start()
         PasteboardWatcher.shared.start()
 
+        installURLEventHandler()
+        DistributedNotificationCenter.default().addObserver(
+            self,
+            selector: #selector(handleAddBookmarkNotification(_:)),
+            name: AddBookmarkNotification.name,
+            object: nil
+        )
+        ShortcutConfig.startServingChanges()
+        ShortcutStore.shared.start()
+
         installStatusItem()
         registerHotKey()
         startSearchKeyTap()
+
+        launchComplete = true
+        for raw in pendingURLs {
+            handleURLString(raw)
+        }
+        pendingURLs.removeAll()
 
         if let mode = LaunchOptions.showMode {
             hud.show(mode: mode)
@@ -46,6 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         keyTapTimer?.invalidate()
         SearchKeyTap.shared.stop()
+        DistributedNotificationCenter.default().removeObserver(self)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -54,6 +73,124 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {
         true
+    }
+
+    // MARK: - Finder extension handoff
+
+    /// URL events can arrive before `applicationDidFinishLaunching` (cold launch
+    /// from Finder). Registering in `willFinish` and queueing until the stores
+    /// are loaded keeps those events instead of dropping them.
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        installURLEventHandler()
+    }
+
+    private func installURLEventHandler() {
+        NSAppleEventManager.shared().setEventHandler(
+            self,
+            andSelector: #selector(handleGetURLEvent(_:withReplyEvent:)),
+            forEventClass: AEEventClass(kInternetEventClass),
+            andEventID: AEEventID(kAEGetURL)
+        )
+    }
+
+    @objc private func handleAddBookmarkNotification(_ notification: Notification) {
+        guard let value = notification.userInfo?["data"] as? String,
+              let paths = PathPayload.decode(value) else {
+            return
+        }
+        BookmarkCoordinator.shared.handleAdd(paths: paths)
+    }
+
+    @objc private func handleGetURLEvent(_ event: NSAppleEventDescriptor,
+                                         withReplyEvent reply: NSAppleEventDescriptor) {
+        let raw = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue ?? "<none>"
+        guard launchComplete else {
+            pendingURLs.append(raw)
+            return
+        }
+        handleURLString(raw)
+    }
+
+    private func handleURLString(_ raw: String) {
+        guard let url = URL(string: raw),
+              url.scheme == Self.urlScheme,
+              let host = url.host else {
+            Self.log("unhandled url \(raw)")
+            return
+        }
+
+        if let command = BookmarkCommand(rawValue: host) {
+            handleBookmarkCommand(command, url: url)
+            return
+        }
+
+        if host == "new-file" {
+            handleNewFile(url: url)
+            return
+        }
+
+        guard let action = FinderAction(rawValue: host) else {
+            Self.log("unhandled url \(raw)")
+            return
+        }
+        Self.log("handling url \(raw)")
+        FinderActuator.perform(action)
+    }
+
+    private func handleBookmarkCommand(_ command: BookmarkCommand, url: URL) {
+        switch command {
+        case .searchBookmarks:
+            if let paths = paths(from: url) {
+                BookmarkCoordinator.shared.rememberLastPath(paths)
+            }
+            BookmarkCoordinator.shared.showSearch()
+
+        case .openHistory:
+            if let paths = paths(from: url) {
+                BookmarkCoordinator.shared.rememberLastPath(paths)
+            }
+            BookmarkCoordinator.shared.showHistory()
+
+        case .recordHistory:
+            if let paths = paths(from: url) {
+                BookmarkCoordinator.shared.recordHistory(paths: paths)
+            }
+
+        case .addBookmark:
+            guard let paths = paths(from: url) else {
+                NSSound.beep()
+                return
+            }
+            BookmarkCoordinator.shared.handleAdd(paths: paths)
+        }
+    }
+
+    private func paths(from url: URL) -> [String]? {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let value = components.queryItems?.first(where: { $0.name == "data" })?.value,
+              let paths = PathPayload.decode(value) else {
+            return nil
+        }
+        return paths
+    }
+
+    /// The Finder extension cannot write files itself (it is sandboxed), so it
+    /// sends the folder it right-clicked plus the chosen extension.
+    private func handleNewFile(url: URL) {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let typeValue = components.queryItems?.first(where: { $0.name == "type" })?.value,
+              let type = NewFileType(fileExtension: typeValue),
+              let path = paths(from: url)?.first else {
+            Self.log("new file url rejected: \(url.absoluteString)")
+            NSSound.beep()
+            return
+        }
+
+        Self.log("new file: type=\(type.fileExtension) directory=\(path)")
+        NewFileCreator.create(
+            type,
+            in: URL(fileURLWithPath: path, isDirectory: true)
+        )
     }
 
     // MARK: - Logging
@@ -379,4 +516,12 @@ private final class InstanceMenuItemView: NSView {
                              .foregroundColor: subtitleColor,
                              .paragraphStyle: subtitleStyle])
     }
+}
+
+/// Bookmark commands the Finder extension sends over the `apoche://` scheme.
+enum BookmarkCommand: String {
+    case addBookmark = "add-bookmark"
+    case openHistory = "open-history"
+    case searchBookmarks = "search-bookmarks"
+    case recordHistory = "record-history"
 }

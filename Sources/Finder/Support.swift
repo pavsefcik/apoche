@@ -314,7 +314,7 @@ func pathSymbol(_ path: String) -> String {
 /// tracks its own pointer instead of the list keeping one global hover id.
 struct ListRowHighlight: ViewModifier {
     var selected: Bool
-    var cornerRadius: CGFloat = 7
+    var cornerRadius: CGFloat = 10
 
     @State private var hovering = false
 
@@ -324,11 +324,17 @@ struct ListRowHighlight: ViewModifier {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .fill(fill)
             )
+            .overlay(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(selected ? Color.accentColor : Color.clear)
+                    .frame(width: 3, height: 28)
+                    .padding(.leading, 3)
+            }
             .onHover { hovering = $0 }
     }
 
     private var fill: Color {
-        if selected { return Color.accentColor.opacity(0.18) }
+        if selected { return Color.accentColor.opacity(0.22) }
         return hovering ? Color.primary.opacity(0.07) : .clear
     }
 }

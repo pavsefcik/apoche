@@ -96,6 +96,17 @@ struct CopiesView: View {
                         proxy.scrollTo(request.id, anchor: .center)
                     }
                 }
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black, location: 0),
+                            .init(color: .black, location: 0.94),
+                            .init(color: .clear, location: 1),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
             }
         }
     }
@@ -238,7 +249,7 @@ private struct CopyRowView: View, Equatable {
 
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .listRowHighlight(selected: selected)
