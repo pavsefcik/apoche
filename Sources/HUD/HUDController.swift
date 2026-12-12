@@ -85,7 +85,11 @@ final class HUDController: NSObject {
         }
 
         let panel = ensurePanel()
+        // Size once, before the panel is on screen: the SwiftUI tree then lays
+        // out at its final size instead of being re-laid out while visible.
+        panel.contentView?.layoutSubtreeIfNeeded()
         panel.setFrame(centredFrame(size: targetSize), display: false)
+        panel.contentView?.layoutSubtreeIfNeeded()
         isVisible = true
         SearchKeyTap.shared.suspended = true
         panel.makeKeyAndOrderFront(nil)
@@ -318,14 +322,12 @@ final class HUDController: NSObject {
                       height: size.height)
     }
 
+    /// Instant, never animated: interpolating the window while its SwiftUI
+    /// content re-lays out is what made face switches look like they jumped.
+    /// Ignored while hidden — `show()` sizes the panel itself.
     private func resizePanel() {
-        guard let panel else { return }
-        let frame = centredFrame(size: targetSize)
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.18
-            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            panel.animator().setFrame(frame, display: true)
-        }
+        guard let panel, isVisible else { return }
+        panel.setFrame(centredFrame(size: targetSize), display: true)
     }
 
     // MARK: Keyboard policy

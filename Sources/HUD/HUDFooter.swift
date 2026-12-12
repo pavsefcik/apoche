@@ -84,9 +84,6 @@ struct HUDFooter: View {
             Spacer(minLength: 6)
         }
         .padding(.horizontal, 12)
-        .overlay(alignment: .top) {
-            Rectangle().fill(Color.primary.opacity(0.05)).frame(height: 1)
-        }
     }
 
     private func action(_ key: String, modifiers: String, _ label: String, _ action: FinderAction) -> some View {

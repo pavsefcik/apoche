@@ -97,7 +97,9 @@ SwiftUI root over `VisualEffect(material: .hudWindow, blending: .behindWindow)`,
 `strokeBorder(Color.white.opacity(0.12), lineWidth: 1)`.
 
 Dimensions: Archicad face **480 × (43 + 8 + 56·n + 8 + 66)**, all other faces **600 × (43 + 1 + 480 + 66)**.
-Panel re-centres on the screen under the pointer and animates its height change.
+Panel re-centres on the screen under the pointer. The size is applied in one step and
+**never animated**: interpolating the window while the SwiftUI tree re-lays out was read as the
+layout jumping on every face switch. `show()` sizes the panel before it is ordered in.
 
 ```
 ┌──────────────────────────────────────────────┐
@@ -107,7 +109,7 @@ Panel re-centres on the screen under the pointer and animates its height change.
 ├──────────────────────────────────────────────┤
 │ ↑↓ Select ↩ Open 1–9 Direct esc Close        R │ 26 pt
 │ A ArchiCAD B Bookmarks P Path History C Copies │ 26 pt
-│ ⌥⌘C Copy Path ⇧⌘G Go to Folder M Merge         │ 26 pt
+│ ⌥⌘C Copy Path ⇧⌘G Go to Folder M Merge         │ 26 pt   (no rule between the rows)
 └──────────────────────────────────────────────────┘
 ```
 
