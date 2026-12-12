@@ -56,8 +56,13 @@ build/Apoché.app/Contents/MacOS/Apoche --list          # running Archicad insta
 build/Apoché.app/Contents/MacOS/Apoche --show archicad --demo-rows 3
 build/Apoché.app/Contents/MacOS/Apoche --show bookmarks --query err
 build/Apoché.app/Contents/MacOS/Apoche --show paths --press down,down,s
+build/Apoché.app/Contents/MacOS/Apoche --no-onboarding   # with --show/open: skip the first-launch window
 build/Apoché.app/Contents/MacOS/Apoche --quit
 ```
+
+`--reset-onboarding` clears `apoche.onboarded` so the next launch shows the
+first-run window again (QA only; combine with `--selftest` to check the pending
+state in the same run). It is the only hook that writes user defaults.
 
 `--query <text>` and `--press <tokens>` are QA hooks for scripted layout and
 key-policy checks (`a b p c s esc return up down`, `opt-b` …) on machines where

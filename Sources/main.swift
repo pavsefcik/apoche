@@ -9,6 +9,8 @@ struct LaunchOptions {
     static var demoRows: Int?
     static var testQuery: String?
     static var testKeys: [String] = []
+    /// `--no-onboarding`: keep the first-launch window out of scripted launches.
+    static var suppressOnboarding = false
 }
 
 @discardableResult
@@ -159,9 +161,102 @@ func runSelfTest() -> Bool {
     let combo = Settings.shared.launcher
     check("hotkey", GlobalHotKey.isAvailable(combo), combo.display)
 
+    // First-run state and permission telemetry. A clean machine has none of
+    // these grants, so they report live status instead of demanding a grant.
+    check("onboarding", true,
+          OnboardingState.isComplete ? "complete (\(OnboardingState.key))" : "pending (first launch)")
+    check("accessibility", true,
+          Permissions.hasAccessibility ? "granted" : "not granted (required)")
+    check("screen recording", true,
+          Archicad.screenRecordingGranted ? "granted" : "not granted (optional)")
+    check("automation finder", true, FinderAutomationPermission.status)
+    let onboardingModel = OnboardingModel()
+    onboardingModel.refresh()
+    check("login item", true, onboardingModel.loginItemLabel)
+    let onboarding = OnboardingWindowController()
+    check("onboarding window", onboarding.isConfigured(),
+          "460 pt titled, closable, Continue gated on Accessibility")
+
     let shortcuts = ShortcutConfig.load()
     check("finder shortcuts", shortcuts == .standard,
           "\(shortcuts.copyPath.display) \(shortcuts.pastePath.display) \(shortcuts.mergeWindows.display)")
+
+    // Migration hardening, against throwaway fixtures so the owner's real
+    // Alt Right and Apoché folders are never touched.
+    let fixtureRoot = FileManager.default.temporaryDirectory
+        .appendingPathComponent("apoche-selftest-\(getpid())", isDirectory: true)
+    try? FileManager.default.removeItem(at: fixtureRoot)
+    try? FileManager.default.createDirectory(at: fixtureRoot, withIntermediateDirectories: true)
+
+    func fixtureDefaults(_ label: String) -> (defaults: UserDefaults, suite: String) {
+        let suite = "apoche.selftest.\(label).\(getpid())"
+        return (UserDefaults(suiteName: suite)!, suite)
+    }
+
+    do {
+        let (defaults, suite) = fixtureDefaults("missing")
+        let outcome = StartupMigration.migrate(
+            defaults: defaults,
+            altRightDefaults: nil,
+            source: fixtureRoot.appendingPathComponent("absent"),
+            target: fixtureRoot.appendingPathComponent("missing-target")
+        )
+        check("migration missing source",
+              outcome.completed && outcome.copiesFailed == 0
+                && outcome.decisions.contains { $0.contains("not found") }
+                && defaults.bool(forKey: StartupMigration.migratedKey),
+              outcome.decisions.joined(separator: "; "))
+        defaults.removePersistentDomain(forName: suite)
+    }
+
+    do {
+        let (defaults, suite) = fixtureDefaults("corrupt")
+        let source = fixtureRoot.appendingPathComponent("corrupt-source")
+        let target = fixtureRoot.appendingPathComponent("corrupt-target")
+        try? FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        try? Data("{not json".utf8).write(to: source.appendingPathComponent("bookmarks.json"))
+        let outcome = StartupMigration.migrate(
+            defaults: defaults,
+            altRightDefaults: nil,
+            source: source,
+            target: target
+        )
+        check("migration corrupt source",
+              outcome.completed && outcome.copiesFailed == 0
+                && outcome.decisions.contains { $0.contains("not valid JSON") }
+                && FileManager.default.fileExists(
+                    atPath: target.appendingPathComponent("bookmarks.json").path
+                ),
+              outcome.decisions.joined(separator: "; "))
+        defaults.removePersistentDomain(forName: suite)
+    }
+
+    if geteuid() != 0 {
+        do {
+            let (defaults, suite) = fixtureDefaults("failure")
+            let source = fixtureRoot.appendingPathComponent("failure-source")
+            let target = fixtureRoot.appendingPathComponent("failure-target")
+            try? FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+            try? Data("[]".utf8).write(to: source.appendingPathComponent("bookmarks.json"))
+            try? FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: target.path)
+            let outcome = StartupMigration.migrate(
+                defaults: defaults,
+                altRightDefaults: nil,
+                source: source,
+                target: target
+            )
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: target.path)
+            check("migration copy failure",
+                  !outcome.completed && outcome.copiesFailed == 1
+                    && !defaults.bool(forKey: StartupMigration.migratedKey)
+                    && outcome.decisions.contains { $0.hasPrefix("FAIL bookmarks.json") },
+                  outcome.decisions.joined(separator: "; "))
+            defaults.removePersistentDomain(forName: suite)
+        }
+    }
+
+    try? FileManager.default.removeItem(at: fixtureRoot)
 
     // Real focus, not synthesised keystrokes: the panel must be key while it is
     // open, and each list face must put the search field's editor in front.
@@ -211,6 +306,16 @@ if arguments.contains("--menu-selftest") {
     exit(runMenuSelfTest() ? 0 : 1)
 }
 
+// QA hook for the first-launch window: clear `apoche.onboarded` so the next
+// launch (or the --selftest run that follows it) sees a fresh install.
+if arguments.contains("--reset-onboarding") {
+    OnboardingState.reset()
+    print("onboarding: reset (removed \(OnboardingState.key))")
+    if !arguments.contains("--selftest") {
+        exit(0)
+    }
+}
+
 if arguments.contains("--selftest") {
     exit(MainActor.assumeIsolated { runSelfTest() } ? 0 : 1)
 }
@@ -233,6 +338,10 @@ if let raw = argumentValue("--query", in: arguments) {
 
 if let raw = argumentValue("--press", in: arguments) {
     LaunchOptions.testKeys = raw.split(separator: ",").map(String.init)
+}
+
+if arguments.contains("--no-onboarding") {
+    LaunchOptions.suppressOnboarding = true
 }
 
 // macOS 26 stamps SF Symbol images onto standard menu rows. This app supplies

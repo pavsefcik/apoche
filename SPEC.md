@@ -261,7 +261,9 @@ Reachable later from the menu-bar menu (Permissions…) and Settings.
 | `--show <mode>` | implemented from M1 on. launch, open the HUD in `archicad\|bookmarks\|paths\|copies`, keep running |
 | `--demo-rows <n>` | with `--show archicad`: render `n` synthetic instances (layout QA only) |
 | `--menu-selftest` | print every Finder context-menu item the extension contributes |
-| `--selftest` | print `ok`/`FAIL` per check (bundle, signature, appex present, data dir, hotkey registered), exit non-zero on failure |
+| `--selftest` | print `ok`/`FAIL` per check (bundle, signature, appex present, data dir, hotkey registered, onboarding flag, AX trust, Screen Recording preflight, Automation → Finder, Login Item, migration fixtures), exit non-zero on failure |
+| `--reset-onboarding` | QA hook: clear `apoche.onboarded` so the next launch shows the first-run window; combine with `--selftest` to check the pending state |
+| `--no-onboarding` | keep the first-run window out of `--show` / scripted launches |
 | `--quit` | terminate a running instance |
 
 `scripts/smoke.sh` = `build.sh` → `codesign --verify --deep --strict` → `--version` →

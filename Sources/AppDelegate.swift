@@ -9,6 +9,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     static weak var shared: AppDelegate?
 
     private let hud = HUDController(demoRows: LaunchOptions.demoRows)
+    private let onboarding = OnboardingWindowController()
+    private let settingsWindow = SettingsWindowController()
     private var statusItem: NSStatusItem?
     private var hotKey: GlobalHotKey?
     private var keyTapTimer: Timer?
@@ -58,6 +60,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if !LaunchOptions.testKeys.isEmpty {
                 hud.performTestKeys(LaunchOptions.testKeys)
             }
+        } else if !LaunchOptions.suppressOnboarding, !OnboardingState.isComplete {
+            onboarding.show()
         }
     }
 
@@ -338,7 +342,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(settings)
 
         let permissions = NSMenuItem(title: "Permissions\u{2026}",
-                                     action: #selector(openAccessibilitySettings),
+                                     action: #selector(openOnboarding),
                                      keyEquivalent: "")
         permissions.target = self
         menu.addItem(permissions)
@@ -376,26 +380,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
-    /// Entry point for FinderAction.openSettings; the settings window itself
-    /// arrives with the onboarding stage.
+    /// Entry point for FinderAction.openSettings.
     func showSettings() {
         openSettings()
     }
 
     @objc private func openSettings() {
-        AppActivation.activate()
-        let alert = NSAlert()
-        alert.messageText = "Apoché Settings"
-        alert.informativeText = "The settings and onboarding window arrives with the permissions stage. Shortcuts and data live in ~/Library/Application Support/Apoché."
-        alert.addButton(withTitle: "Open Accessibility Settings")
-        alert.addButton(withTitle: "OK")
-        if alert.runModal() == .alertFirstButtonReturn {
-            Permissions.openAccessibilitySettings()
+        settingsWindow.show { [weak self] in
+            self?.onboarding.show()
         }
     }
 
-    @objc private func openAccessibilitySettings() {
-        Permissions.openAccessibilitySettings()
+    @objc private func openOnboarding() {
+        onboarding.show()
     }
 
     @objc private func quit() {
