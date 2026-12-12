@@ -57,12 +57,15 @@ apoche/
 ## 2. Build + install
 
 `build.sh`
-1. `swiftc -O -swift-version 5 -target arm64-apple-macos26.0 -framework AppKit -framework SwiftUI -framework Carbon -framework ServiceManagement Sources/**/*.swift -o build/Apoché.app/Contents/MacOS/Apoche`
-2. compile `Extension/FinderSync.swift` with `-application-extension` into
-   `build/Apoché.app/Contents/PlugIns/FinderSync.appex/Contents/MacOS/FinderSync`
+1. `swiftc -O -swift-version 5 -target arm64-apple-macos26.0 -framework AppKit -framework SwiftUI -framework Carbon -framework ServiceManagement $(find Sources -name '*.swift') -o build/Apoché.app/Contents/MacOS/Apoche` (no globstar — macOS bash 3.2)
+2. compile the extension with `-application-extension -module-name ApocheFinderSync -framework FinderSync -framework Carbon -Xlinker -e -Xlinker _NSExtensionMain` into `build/Apoché.app/Contents/PlugIns/FinderSync.appex/Contents/MacOS/FinderSync`. **The module must not be called `FinderSync`** — it self-imports and hides `FIFinderSync`.
 3. write both `Info.plist`s (literal values, no `$(VAR)`), copy `AppIcon.icns`, `en.lproj`
 4. sign **inside-out**: `codesign --force --sign <identity> --entitlements Extension/FinderSync.entitlements` on the `.appex`, then on the `.app`
 5. fail loudly on any error; print the resulting paths
+
+Compiled into both targets (as in alt-right's pbxproj): `NewFileType.swift`, `ShortcutConfig.swift`,
+`FinderAction.swift`. The appex is sandboxed and cannot read `shortcuts.json`, so the
+distributed-notification cache in `ShortcutConfig` is load-bearing — keep it.
 
 `install.sh`: build → quit running copy → `ditto` to `/Applications/Apoché.app` → remove other
 copies of the bundle id → `pluginkit -a …/FinderSync.appex` + `pluginkit -e use -i
