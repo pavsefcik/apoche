@@ -66,9 +66,10 @@ struct CopiesView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 2) {
-                        ForEach(model.entries) { entry in
+                        ForEach(Array(model.entries.enumerated()), id: \.element.id) { index, entry in
                             CopyRowView(
                                 row: entry,
+                                index: index,
                                 selected: entry.id == model.selectedID,
                                 onClick: { handleClick(entry) },
                                 onCopy: {
@@ -212,11 +213,15 @@ struct CopiesView: View {
 /// arrow key — rebuilds only the two rows whose `selected` changed.
 private struct CopyRowView: View, Equatable {
     let row: CopyRow
+    /// Position in the visible list, for the 1–9 shortcut.
+    let index: Int
     let selected: Bool
     let onClick: () -> Void
     let onCopy: () -> Void
     let onDelete: () -> Void
     let onBookmark: () -> Void
+
+    @State private var hovered = false
 
     // A copy whose whole text is one colour is still copied verbatim; the
     // swatch only decides how the row is drawn.
@@ -227,11 +232,10 @@ private struct CopyRowView: View, Equatable {
 
     var body: some View {
         HStack(spacing: 10) {
-            if let color {
-                ColorSwatch(color: color)
-            } else {
-                IconTile(symbol: "doc.on.doc")
-            }
+            RowBadge(index: index,
+                     selected: selected,
+                     symbol: color == nil ? "doc.on.doc" : "paintpalette",
+                     hovered: hovered)
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(preview.title)
@@ -265,12 +269,19 @@ private struct CopyRowView: View, Equatable {
             }
 
             Spacer(minLength: 0)
+
+            // The leading slot is the shortcut now, so a copied colour shows
+            // its swatch in the margin, opposite the number.
+            if let color {
+                ColorSwatch(color: color)
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .listRowHighlight(selected: selected)
         .contentShape(Rectangle())
+        .onHover { hovered = $0 }
         .simultaneousGesture(
             DragGesture(minimumDistance: 0).onEnded { value in
                 guard abs(value.translation.width) < 3,
@@ -295,6 +306,10 @@ private struct CopyRowView: View, Equatable {
     }
 
     static func == (first: CopyRowView, second: CopyRowView) -> Bool {
-        first.row === second.row && first.selected == second.selected
+        // `index` is part of the comparison: filtering can move an unchanged row
+        // to another position, and the number in its badge has to follow.
+        first.row === second.row
+            && first.selected == second.selected
+            && first.index == second.index
     }
 }

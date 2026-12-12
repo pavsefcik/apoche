@@ -20,10 +20,11 @@ struct HUDFooter: View {
     static let height: CGFloat = rowHeight * 2 + bottomInset
 
     /// Width of the keycap column. Every row uses it, so labels line up even
-    /// when one combination is wider than another. 38, not 44: `⌥⌘C` needs 28
-    /// and the six points are what let row 2 carry "Merge All Finder Windows"
-    /// inside the fixed 640 pt panel.
-    private static let capWidth: CGFloat = 38
+    /// when one combination is wider than another. 34, not 44: the widest cap is
+    /// `space` at 30 and `⌥⌘C` at 28, and those ten points are what let row 1
+    /// hold six hints plus the right-aligned Finder note, and row 2 carry
+    /// "Merge All Finder Windows", inside the fixed 640 pt panel.
+    private static let capWidth: CGFloat = 34
 
     @ObservedObject var model: HUDModel
     let onFinderAction: (FinderAction) -> Void
@@ -42,8 +43,9 @@ struct HUDFooter: View {
     // MARK: Row 1 — navigation
 
     private var hintRow: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 6) {
             hint("\u{2191}\u{2193}", "Move")
+            hint("space", "Search")
             hint("\u{21A9}", "Select")
             hint("1\u{2013}9", "Direct")
             hint("esc", "Close")

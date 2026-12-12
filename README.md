@@ -40,7 +40,7 @@ once more, because the app is signed by a new identity.
 | Key | Action |
 | --- | --- |
 | `⌘⌥A` | open / close the HUD (global) |
-| `space` | arm the search field (silent: nothing is typed — a space *inside* the query still types normally) |
+| `space` | arm the search field — the `space Search` cap in the footer (silent: nothing is typed, and a space *inside* the query still types normally) |
 | `⌘F` | same, for anyone who does not know the leader |
 | `A` `B` `P` `C` | Archicad · Bookmarks · Path History · Copy History (`A` only when Archicad is installed) |
 | `⌘1`–`⌘4`, `⇥` | the same faces, natively (`⌘1` needs Archicad installed; the numbers do not shift) |
@@ -49,7 +49,7 @@ once more, because the app is signed by a new identity.
 | `↩` | open / switch / commit |
 | `⌥↩` | open in the other container (new window ↔ new tab) |
 | `S` | the action-bar button of the face you are on: `[S] Add from Finder` (Bookmarks) or `[S] Bookmark` (Path History) |
-| `1`–`9` | pick row n and open it |
+| `1`–`9` | pick row n and open it — rows are numbered, and the number follows filter and sort |
 | `M` | Merge All Finders |
 | `R` | reload the instance list (Archicad face only — the list faces track their stores live) |
 | `⌫` | from an empty search field, leave search mode (one press); with text, it just deletes a character |

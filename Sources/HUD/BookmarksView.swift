@@ -14,6 +14,7 @@ struct BookmarksView: View {
     @State private var focusTask: DispatchWorkItem?
 
     @State private var lastClickID: Bookmark.ID?
+    @State private var hoveredID: Bookmark.ID?
     @State private var lastClickAt = Date.distantPast
 
     var body: some View {
@@ -56,8 +57,8 @@ struct BookmarksView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 2) {
-                        ForEach(model.results) { bookmark in
-                            row(for: bookmark)
+                        ForEach(Array(model.results.enumerated()), id: \.element.id) { index, bookmark in
+                            row(for: bookmark, index: index)
                                 .id(bookmark.id)
                         }
                     }
@@ -92,19 +93,24 @@ struct BookmarksView: View {
         }
     }
 
-    private func row(for bookmark: Bookmark) -> some View {
+    private func row(for bookmark: Bookmark, index: Int) -> some View {
         let selected = bookmark.id == model.selectedID
         let checked = model.deleteSelection.contains(bookmark.id)
 
         return HStack(spacing: 10) {
+            // Delete mode owns the leading slot with its checkbox; otherwise the
+            // slot carries the row's 1–9 shortcut.
             if model.deleteMode {
                 Image(systemName: checked ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(checked ? Color.accentColor : Color.secondary)
                     .padding(.leading, 2)
+            } else {
+                RowBadge(index: index,
+                         selected: selected,
+                         symbol: pathSymbol(bookmark.path),
+                         hovered: hoveredID == bookmark.id)
             }
-
-            IconTile(symbol: pathSymbol(bookmark.path))
 
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
@@ -140,6 +146,15 @@ struct BookmarksView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .listRowHighlight(selected: selected && !model.deleteMode)
         .contentShape(Rectangle())
+        // The badge swaps number for icon while the pointer is over the row, so
+        // the hover is tracked per row and one id is enough.
+        .onHover { inside in
+            if inside {
+                hoveredID = bookmark.id
+            } else if hoveredID == bookmark.id {
+                hoveredID = nil
+            }
+        }
         .simultaneousGesture(
             DragGesture(minimumDistance: 0).onEnded { value in
                 guard abs(value.translation.width) < 3,

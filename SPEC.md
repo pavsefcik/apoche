@@ -110,7 +110,7 @@ layout jumping on every face switch. `show()` sizes the panel before it is order
 ├────────────────────────────────────────────────────────────────┤
 │ content                                                        │
 ├────────────────────────────────────────────────────────────────┤
-│ ↑↓ Move  ↩ Select  1–9 Direct  esc Close  R Reload   …   ⌥⌘C Copy Path in Finder │ 26 pt
+│ ↑↓ Move  space Search  ↩ Select  1–9 Direct  esc Close  R Reload   …   ⌥⌘C Copy Path in Finder │ 26 pt
 │ A ArchiCAD  B Bookmarks  P Path History  C Copy History  … M Merge All Finder Windows │ 26 pt
 │                                                                │ 5 pt inset
 └────────────────────────────────────────────────────────────────┘
@@ -119,13 +119,14 @@ layout jumping on every face switch. `show()` sizes the panel before it is order
 Header: stack glyph 12 pt semibold secondary, "Apoché" 13 pt semibold, trailing context text
 11 pt secondary (`n instances` / result count), `⌘⌥A` 11 pt rounded tertiary, gear button.
 
-The footer is **two rows**, no third. Both use one alignment rule: a keycap in a fixed 38 pt
+The footer is **two rows**, no third. Both use one alignment rule: a keycap in a fixed 34 pt
 column, then a label, centred in a 26 pt row; `HUDFooter.height` is two of those rows plus
 `HUDFooter.bottomInset` (5 pt of breathing room under the last row) = 57. Nothing may be
 inserted below the rows: the inset is part of the height the window is sized from.
 
-- **Row 1** is hints from the left — `↑↓ Move`, `↩ Select`, `1–9 Direct`, `esc Close`, and `R
-  Reload` after them on the Archicad face — with `⌥⌘C Copy Path in Finder` always right-aligned.
+- **Row 1** is hints from the left — `↑↓ Move`, `space Search`, `↩ Select`, `1–9 Direct`,
+  `esc Close`, and `R Reload` after them on the Archicad face — with `⌥⌘C Copy Path in Finder`
+  always right-aligned.
   `← →` change face at rest but are **not** in the footer: the row has two edges and the Finder
   note owns one. (They are documented in §3 Keys; inside the field they move the caret.)
   It is the one entry the HUD does not run (Finder's own command, listed for reference, never
@@ -134,9 +135,10 @@ inserted below the rows: the inset is part of the height the window is sized fro
   command, so next to the faces because it acts on what they list. No Save key: `S` lives in the
   action bar of the two faces that use it, and the active face lights its letter in the accent
   colour.
-- The 640 pt width is a hard budget, and row 2 is the tight one: 38 pt keycaps and 6 pt spacing
-  are what let `Merge All Finder Windows` fit at full size (≈631 + 6 pt spacer). Labels carry
-  `minimumScaleFactor(0.85)` as a net for longer localisations, not as the default look.
+- The 640 pt width is a hard budget. 34 pt keycaps and 6 pt row spacing are what fit both rows
+  at full size: row 1 ≈ 630 pt on the Archicad face (six hints plus the Finder note), row 2
+  ≈ 617 pt (`Merge All Finder Windows`). Labels carry `minimumScaleFactor(0.85)` as a net for
+  longer localisations, not as the default look.
 - `⇧⌘G Go to Folder` is not in the footer: it is Finder's, and it has no row to live in.
 
 `HUDFooter.height` is the single source for the footer's height — `HUDModel.panelHeight` adds it.
@@ -207,6 +209,19 @@ run from the panel. The only global combination Apoché registers is `⌘⌥A`.
 Ported from alt-right, re-skinned (`hudWindow` material, no `.windowBackgroundColor` slab,
 no popover chrome). Feature set is unchanged from today's Alt Right panel; the footer's
 mode-nav buttons are replaced by the HUD mode bar, so drop `ModeNavButtons`.
+
+**Every list row starts with its 1–9 shortcut** (`RowBadge`): a 22 pt circle, SF rounded
+semibold 11 — the same token the Archicad face always had — drawn in the slot the row's icon
+used to fill. The icons are gone at rest; the number answers "which key opens this?". **Under
+the pointer the badge swaps to the row's icon** (folder/file/globe/net for bookmarks, the clock
+for paths, the document — or a palette for a copied colour — for copies), so "what is this?"
+is still one hover away without a permanent column. Above the ninth row the slot is kept but
+left empty, so the numbers stop exactly where the keys do and every row's text still starts at
+the same x. In the Bookmarks face's delete mode the checkbox owns that slot instead.
+
+The number is the row's position in the **visible** list — the same array `selectAndCommit`
+reads — so "3" is the third row on screen with whatever filter and sort are active. A copied
+colour puts its swatch at the opposite edge (right), since the left one belongs to the number.
 
 1. **Bookmarks** — search, sort (relevance/name/recent), pin, inline add/edit/delete
    multi-select, open. Port `QuickPanelModel` + `BookmarkStore` + `BookmarkEditorView` +
@@ -386,10 +401,11 @@ Exit non-zero if any step fails. It must run unattended and be re-runnable.
 | Panel radius | 16 continuous |
 | Hairline | `Color.white.opacity(0.12)` 1 pt |
 | Row height | Archicad 52, list rows as in alt-right |
+| Row number | 22 pt circle, leading slot: `primary.opacity(0.07)` with a secondary digit, accent fill with a white digit when selected; blank (no circle) above 9; checkbox instead in Bookmarks delete mode; the row's icon (accent 16% tile, accent glyph) while the row is hovered |
 | Row shape | List rows: radius 7, 10 pt horizontal / 6 pt vertical insets, accent 22% fill plus a 3 pt leading bar (28 pt high, 3 pt inset). Archicad rows: radius 10, 10 pt horizontal inset, 52 pt high, same accent fill and 3 pt leading bar |
-| Numbers | SF rounded semibold 11, 22×22 circle |
+| Numbers | SF rounded semibold 11, 22×22 circle; every list row's leading slot (Archicad and the three list faces), blank above 9 |
 | Header | 43 pt, title 13 semibold, meta 11 secondary |
-| Footer | 2 × 26 pt rows + 5 pt bottom inset (57), 10.5 pt labels, key caps 10 semibold rounded on `primary.opacity(0.08)`, radius 4, 38 pt keycap column |
+| Footer | 2 × 26 pt rows + 5 pt bottom inset (57), 10.5 pt labels, key caps 10 semibold rounded on `primary.opacity(0.08)`, radius 4, 34 pt keycap column |
 | Accent | system accent; Archicad "currently front" dot = green |
 
 No new colours, gradients, or decorative chrome. The HUD must read as one app, not four tabs

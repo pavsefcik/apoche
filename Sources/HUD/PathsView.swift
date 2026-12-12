@@ -13,6 +13,7 @@ struct PathsView: View {
     @State private var focusTask: DispatchWorkItem?
 
     @State private var lastClickID: HistoryEntry.ID?
+    @State private var hoveredID: HistoryEntry.ID?
     @State private var lastClickAt = Date.distantPast
     @State private var showCopied = false
     @State private var copyToastTask: DispatchWorkItem?
@@ -66,8 +67,8 @@ struct PathsView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 2) {
-                        ForEach(model.entries) { entry in
-                            row(for: entry)
+                        ForEach(Array(model.entries.enumerated()), id: \.element.id) { index, entry in
+                            row(for: entry, index: index)
                                 .id(entry.id)
                         }
                     }
@@ -102,11 +103,14 @@ struct PathsView: View {
         }
     }
 
-    private func row(for entry: HistoryEntry) -> some View {
+    private func row(for entry: HistoryEntry, index: Int) -> some View {
         let selected = entry.id == model.selectedID
 
         return HStack(spacing: 10) {
-            IconTile(symbol: "clock.arrow.circlepath")
+            RowBadge(index: index,
+                     selected: selected,
+                     symbol: "clock.arrow.circlepath",
+                     hovered: hoveredID == entry.id)
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(Bookmark.automaticTitle(for: entry.path))
@@ -131,6 +135,13 @@ struct PathsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .listRowHighlight(selected: selected)
         .contentShape(Rectangle())
+        .onHover { inside in
+            if inside {
+                hoveredID = entry.id
+            } else if hoveredID == entry.id {
+                hoveredID = nil
+            }
+        }
         .simultaneousGesture(
             DragGesture(minimumDistance: 0).onEnded { value in
                 guard abs(value.translation.width) < 3,

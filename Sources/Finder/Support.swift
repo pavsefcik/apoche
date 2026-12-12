@@ -183,27 +183,76 @@ struct CopyConfirmationToast: View {
     }
 }
 
-/// The little rounded tile a row puts in front of its text.
-struct IconTile: View {
+/// Leading slot of a list row: the 1–9 shortcut, or the row's icon while the
+/// pointer is over the row.
+///
+/// Rows beyond the ninth keep the slot but draw nothing: the keys stop at 9, and
+/// the text of every row still starts at the same x. `index` is the row's
+/// position in the **visible** list — the same array `selectAndCommit` reads, so
+/// "3" is always the third row on screen, whatever the filter and sort do.
+///
+/// The icon is the row's second reading: at rest the number answers "which key
+/// opens this?", under the pointer the icon answers "what is this?" — and the
+/// number is not needed while the pointer already marks the row.
+struct RowBadge: View {
+    let index: Int
+    /// 0-based, as the list orders it.
+    let selected: Bool
+    /// Shown instead of the number while the pointer is over the row.
     let symbol: String
-    var tint: Color = .accentColor
+    let hovered: Bool
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 6, style: .continuous)
-            .fill(tint.opacity(0.16))
-            .frame(width: 24, height: 24)
-            .overlay(
-                Image(systemName: symbol)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(tint)
-            )
+        Group {
+            if hovered {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.accentColor.opacity(0.16))
+                    .overlay(
+                        Image(systemName: symbol)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
+                    )
+                    .frame(width: 22, height: 22)
+            } else if index < 9 {
+                Text("\(index + 1)")
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(selected ? Color.white : Color.secondary)
+                    .frame(width: 22, height: 22)
+                    .background(
+                        Circle().fill(selected ? Color.accentColor : Color.primary.opacity(0.07))
+                    )
+            } else {
+                Color.clear.frame(width: 22, height: 22)
+            }
+        }
+        // The row's own label already names it; a number read aloud is noise,
+        // and the icon repeats what the row's text says.
+        .accessibilityHidden(true)
     }
 }
 
-/// The swatch a copied colour puts in front of its text — the same 24 pt
-/// footprint as `IconTile`, so rows do not jump depending on what they hold.
-/// The border keeps white and near-white colours visible against the panel, and
-/// the checkerboard shows through anything partly transparent.
+/// The icon a bookmark row shows under the pointer.
+func pathSymbol(_ path: String) -> String {
+    let lower = path.lowercased()
+    if lower.hasPrefix("http://") || lower.hasPrefix("https://") {
+        return "globe"
+    }
+    if Bookmark.isNetworkURL(lower) {
+        return "network"
+    }
+    var isDirectory: ObjCBool = false
+    if FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) {
+        return isDirectory.boolValue ? "folder.fill" : "doc.fill"
+    }
+    return "questionmark.folder"
+}
+
+/// The swatch a copied colour puts at the **right** edge of its row, opposite
+/// the number: the leading slot belongs to the 1–9 shortcut now, so the colour
+/// moves to the margin. The border keeps white and near-white colours visible
+/// against the panel, and the checkerboard shows through anything partly
+/// transparent.
 struct ColorSwatch: View {
     let color: ColorLiteral
 
@@ -259,22 +308,6 @@ struct ColorSwatch: View {
             }
         }
     }
-}
-
-/// Symbol for a saved path, so a folder does not look like a web link.
-func pathSymbol(_ path: String) -> String {
-    let lower = path.lowercased()
-    if lower.hasPrefix("http://") || lower.hasPrefix("https://") {
-        return "globe"
-    }
-    if Bookmark.isNetworkURL(lower) {
-        return "network"
-    }
-    var isDirectory: ObjCBool = false
-    if FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) {
-        return isDirectory.boolValue ? "folder.fill" : "doc.fill"
-    }
-    return "questionmark.folder"
 }
 
 /// The rounded background every list row in the panel shares: the accent fill
