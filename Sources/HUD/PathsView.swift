@@ -31,7 +31,6 @@ struct PathsView: View {
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
-        .onAppear(perform: focusSearchField)
         .onChange(of: focusGeneration) { _, _ in
             focusSearchField()
         }
@@ -46,7 +45,7 @@ struct PathsView: View {
                 placeholder: L("Filter copied paths"),
                 text: $model.query,
                 focus: $searchFocused,
-                onSubmit: model.commit
+                onSubmit: { model.commit() }
             )
 
             Spacer(minLength: 0)
@@ -144,6 +143,14 @@ struct PathsView: View {
             Button(L("Open")) {
                 model.select(entry)
                 model.commit()
+            }
+            Button(L("Open in New Window")) {
+                model.select(entry)
+                model.commit(openMode: .newWindow)
+            }
+            Button(L("Open in New Tab")) {
+                model.select(entry)
+                model.commit(openMode: .newTab)
             }
             Button(L("Add Bookmark…")) {
                 model.select(entry)

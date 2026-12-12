@@ -23,7 +23,6 @@ struct BookmarksView: View {
             actionBar
                 .frame(height: 36)
         }
-        .onAppear(perform: focusSearchField)
         .onChange(of: focusGeneration) { _, _ in
             focusSearchField()
         }
@@ -35,7 +34,7 @@ struct BookmarksView: View {
                 placeholder: L("Search bookmarks"),
                 text: $model.query,
                 focus: $searchFocused,
-                onSubmit: model.commit
+                onSubmit: { model.commit() }
             )
 
             SortPopUpButton(selection: $model.sort)
@@ -150,6 +149,14 @@ struct BookmarksView: View {
                 Button(L("Open")) {
                     model.select(bookmark)
                     model.commit()
+                }
+                Button(L("Open in New Window")) {
+                    model.select(bookmark)
+                    model.commit(openMode: .newWindow)
+                }
+                Button(L("Open in New Tab")) {
+                    model.select(bookmark)
+                    model.commit(openMode: .newTab)
                 }
                 Button(L("Edit")) {
                     model.select(bookmark)

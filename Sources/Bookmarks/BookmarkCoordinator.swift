@@ -149,11 +149,13 @@ final class BookmarkCoordinator {
     @discardableResult
     func open(
         _ bookmark: Bookmark,
+        mode: OpenMode? = nil,
         onEdit: (() -> Void)? = nil,
         onRemove: (() -> Void)? = nil
     ) -> Bool {
         let opened = BookmarkOpener.open(
             bookmark,
+            mode: mode,
             onEdit: onEdit,
             onRemove: onRemove
         )

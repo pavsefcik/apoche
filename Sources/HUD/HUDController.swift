@@ -34,18 +34,19 @@ final class HUDController: NSObject {
             self?.resizePanel()
         }
 
-        model.bookmarks.openHandler = { [weak self] bookmark in
+        model.bookmarks.openHandler = { [weak self] bookmark, mode in
             guard let self else { return }
             self.hide(restoringFocus: false)
             BookmarkCoordinator.shared.open(
                 bookmark,
+                mode: mode,
                 onEdit: { [weak self] in self?.showEditor(bookmark) },
                 onRemove: { BookmarkCoordinator.shared.removeBookmark(path: bookmark.path) }
             )
         }
-        model.paths.openHandler = { [weak self] entry in
+        model.paths.openHandler = { [weak self] entry, mode in
             self?.hide(restoringFocus: false)
-            BookmarkOpener.open(path: entry.path)
+            BookmarkOpener.open(path: entry.path, mode: mode)
         }
         model.paths.bookmarkHandler = { [weak self] entry in
             self?.showBookmarkEditor(initialPath: entry.path)
@@ -89,7 +90,9 @@ final class HUDController: NSObject {
         SearchKeyTap.shared.suspended = true
         panel.makeKeyAndOrderFront(nil)
         NSApp.activate()
-        model.requestFocus()
+        // Command mode: the list has the keys until space (or ⌘F) arms the
+        // search field.
+        panel.makeFirstResponder(nil)
         startMemoryTimer()
         installKeyMonitor()
         installDismissObservers()
@@ -176,7 +179,7 @@ final class HUDController: NSObject {
         "g": (5, "g"), "m": (40, "m"), "r": (15, "r"), "1": (18, "1"), "2": (19, "2"),
         "3": (20, "3"), "4": (21, "4"), "5": (23, "5"), "6": (22, "6"), "7": (26, "7"),
         "8": (28, "8"), "9": (25, "9"),
-        "esc": (53, "\u{1B}"), "return": (36, "\r"),
+        "esc": (53, "\u{1B}"), "return": (36, "\r"), "space": (49, " "),
         "up": (126, "\u{F700}"), "down": (125, "\u{F701}"),
         "tab": (48, "\t"),
     ]
@@ -342,80 +345,80 @@ final class HUDController: NSObject {
         keyMonitor = nil
     }
 
+    /// True while the search field owns the keyboard. The panel is a *list*
+    /// at rest and a search field only after space armed it, so a bare `a` can
+    /// safely mean "Archicad" and still be an `a` once you are typing.
+    private var isSearching: Bool {
+        guard let panel else { return false }
+        return panel.firstResponder is NSTextView || panel.firstResponder is NSTextField
+    }
+
     /// Returns true when the key was consumed by the HUD.
     ///
-    /// Every command carries a modifier, because each face is a search field
-    /// first: a bare `a` has to stay an `a`, or typing a bookmark name would
-    /// switch faces, save the row and merge Finder windows on the way. The
-    /// letters that used to be commands are gone; faces are ⌘1–⌘4 like a
-    /// Settings tab, and the three Finder commands carry the combinations the
-    /// footer shows.
+    /// Command mode (at rest): space arms the search field and types its own
+    /// space, `A B P C S K M` are commands, `R` reloads, `⌘1…⌘4` switch face.
+    /// Search mode: everything types, except `↩`, the arrows and `esc`.
     private func handleKeyDown(_ event: NSEvent) -> Bool {
         guard isVisible, let panel, event.window === panel || event.windowNumber == panel.windowNumber else { return false }
 
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let command = flags.contains(.command)
-        let option = flags.contains(.option)
         let control = flags.contains(.control)
+        let option = flags.contains(.option)
         let shift = flags.contains(.shift)
 
-        // Escape steps one level up: editor, delete mode, non-empty filter,
-        // then the panel itself.
         if event.keyCode == 53 {
             stepBack()
             return true
         }
 
-        // The inline form owns its keys: Tab moves between fields, Return
-        // presses the default button, the arrows move the caret. Face switching
-        // still works, and leaves the form first.
-        if model.isEditingBookmark {
-            if command, !option, !control, let mode = mode(forNumberEvent: event) {
-                model.bookmarks.dismissEditor()
-                model.selectMode(mode, force: true)
-                return true
-            }
-            return false
+        // The inline form owns its keys: Tab between fields, Return for the
+        // default button, arrows for the caret.
+        if model.isEditingBookmark { return false }
+
+        // ⌘F is the standard way in, for anyone who does not know the leader.
+        if command, !option, !control, event.keyCode == 3 {
+            model.requestFocus()
+            return true
         }
 
-        // ⌃Tab / ⌃⇧Tab cycle faces — the other native way to change a tab.
         if control, !command, !option, event.keyCode == 48 {
             cycleMode(by: shift ? -1 : 1)
             return true
         }
 
-        if command {
-            if !option, !control, let mode = mode(forNumberEvent: event) {
-                model.selectMode(mode, force: true)
-                return true
-            }
+        if command, !option, !control, let mode = mode(forNumberEvent: event) {
+            model.selectMode(mode, force: true)
+            return true
+        }
 
-            // The three Finder commands, in the combinations the footer shows.
-            if control, option, !shift, event.keyCode == 8 {      // ⌃⌥⌘C
-                FinderActuator.perform(.copyPath)
-                return true
-            }
-            if control, !option, !shift, event.keyCode == 40 {     // ⌃⌘M
-                FinderActuator.perform(.mergeWindows)
-                return true
-            }
-            if !control, !option, shift, event.keyCode == 5 {      // ⇧⌘G
-                FinderActuator.perform(.goToFolder)
-                return true
-            }
+        // Space arms the field and is typed into it, so "New York" keeps its
+        // space instead of turning into "NewYork". Matching trims it away.
+        if !isSearching, event.keyCode == 49, !command, !control {
+            model.requestFocus()
+            return false
+        }
 
-            switch event.keyCode {
-            case 15: // ⌘R
-                reloadCurrentFace()
-                return true
-            case 1: // ⌘S
-                model.saveBookmark()
-                return true
-            case 8 where !option && !control && !shift: // ⌘C
-                model.copySelection()
-                return true
-            default:
-                break
+        if !isSearching, !command, !control, !option {
+            if let characters = event.charactersIgnoringModifiers?.lowercased(), characters.count == 1 {
+                switch characters {
+                case "a": selectMode(.archicad); return true
+                case "b": selectMode(.bookmarks); return true
+                case "p": selectMode(.paths); return true
+                case "c": selectMode(.copies); return true
+                case "s": model.saveBookmark(); return true
+                case "k": FinderActuator.perform(.connectToServer); return true
+                case "m": FinderActuator.perform(.mergeWindows); return true
+                case "r": reloadCurrentFace(); return true
+                default:
+                    // Any other printable key starts a search with itself, so
+                    // typing a folder name works without knowing the leader.
+                    if let scalar = characters.unicodeScalars.first,
+                       !CharacterSet.controlCharacters.contains(scalar) {
+                        model.requestFocus()
+                        return false
+                    }
+                }
             }
         }
 
@@ -433,11 +436,21 @@ final class HUDController: NSObject {
             model.selectLast()
             return true
         case 36, 76: // return / enter
-            model.commitSelection()
+            // ⌥↩ asks for the other container: new window when the preference
+            // is tabs, new tab when it is windows.
+            model.commitSelection(openMode: option ? OpenPreference.mode.other : nil)
             return true
         default:
             return false
         }
+    }
+
+    private func selectMode(_ mode: HUDModel.Mode) {
+        guard mode != .archicad || model.archicadAvailable else {
+            NSSound.beep()
+            return
+        }
+        model.selectMode(mode, force: true)
     }
 
     /// ⌘1–⌘4 on the number row, mapped to the face at that position.
@@ -455,6 +468,8 @@ final class HUDController: NSObject {
         model.selectMode(next, force: true)
     }
 
+    /// Escape steps one level up, never two: form → delete mode → search text
+    /// → search mode → panel.
     private func stepBack() {
         if model.isEditingBookmark {
             model.bookmarks.dismissEditor()
@@ -467,6 +482,12 @@ final class HUDController: NSObject {
         }
         if model.hasSearchText {
             model.clearSearch()
+            return
+        }
+        if isSearching {
+            // Back to command mode. No requestFocus() here: it would schedule
+            // the field to grab the keyboard again 50 ms later.
+            panel?.makeFirstResponder(nil)
             return
         }
         hide(restoringFocus: true)

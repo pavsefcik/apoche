@@ -31,7 +31,6 @@ struct CopiesView: View {
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
-        .onAppear(perform: focusSearchField)
         .onChange(of: focusGeneration) { _, _ in
             focusSearchField()
         }

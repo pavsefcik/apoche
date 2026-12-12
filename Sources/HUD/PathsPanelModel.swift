@@ -27,7 +27,7 @@ final class PathsPanelModel: ObservableObject {
     let store: HistoryStore
     private var observer: AnyCancellable?
 
-    var openHandler: ((HistoryEntry) -> Void)?
+    var openHandler: ((HistoryEntry, OpenMode?) -> Void)?
     var bookmarkHandler: ((HistoryEntry) -> Void)?
 
     init(store: HistoryStore) {
@@ -84,12 +84,12 @@ final class PathsPanelModel: ObservableObject {
         selectedID = entry.id
     }
 
-    func commit() {
+    func commit(openMode: OpenMode? = nil) {
         guard let selected else {
             NSSound.beep()
             return
         }
-        openHandler?(selected)
+        openHandler?(selected, openMode)
     }
 
     func requestBookmark() {

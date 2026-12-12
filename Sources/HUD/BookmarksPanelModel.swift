@@ -52,7 +52,7 @@ final class BookmarksPanelModel: ObservableObject {
 
     /// Opening and editing leave the face: the controller closes the HUD and
     /// hands the path to Finder or the browser.
-    var openHandler: ((Bookmark) -> Void)?
+    var openHandler: ((Bookmark, OpenMode?) -> Void)?
 
     init(store: BookmarkStore) {
         self.store = store
@@ -134,12 +134,12 @@ final class BookmarksPanelModel: ObservableObject {
         selectedID = bookmark.id
     }
 
-    func commit() {
+    func commit(openMode: OpenMode? = nil) {
         guard !deleteMode, let selectedResult else {
             NSSound.beep()
             return
         }
-        openHandler?(selectedResult)
+        openHandler?(selectedResult, openMode)
     }
 
     private func requestScroll(to id: Bookmark.ID?) {

@@ -14,6 +14,11 @@ enum OpenMode: String, CaseIterable, Identifiable {
         case .newTab: return L("New tab")
         }
     }
+
+    /// The other container, for ⌥↩ and the context menus.
+    var other: OpenMode {
+        self == .newWindow ? .newTab : .newWindow
+    }
 }
 
 enum OpenPreference {
@@ -23,6 +28,10 @@ enum OpenPreference {
     static var mode: OpenMode {
         OpenMode(rawValue: UserDefaults.standard.string(forKey: defaultsKey) ?? "")
             ?? .newWindow
+    }
+
+    static func set(_ mode: OpenMode) {
+        UserDefaults.standard.set(mode.rawValue, forKey: defaultsKey)
     }
 }
 
@@ -34,12 +43,14 @@ enum BookmarkOpener {
     @discardableResult
     static func open(
         _ bookmark: Bookmark,
+        mode: OpenMode? = nil,
         onEdit: (() -> Void)? = nil,
         onRemove: (() -> Void)? = nil
     ) -> Bool {
         open(
             path: bookmark.path,
             title: bookmark.title,
+            mode: mode,
             onEdit: onEdit,
             onRemove: onRemove
         )
@@ -49,6 +60,7 @@ enum BookmarkOpener {
     static func open(
         path: String,
         title: String? = nil,
+        mode: OpenMode? = nil,
         onEdit: (() -> Void)? = nil,
         onRemove: (() -> Void)? = nil
     ) -> Bool {
@@ -82,7 +94,7 @@ enum BookmarkOpener {
             // A tab needs an existing Finder window (and Accessibility to drive
             // Finder's New Tab command). Fall back to a window otherwise — not
             // opening at all would be worse than the wrong container.
-            if OpenPreference.mode == .newTab,
+            if (mode ?? OpenPreference.mode) == .newTab,
                FinderActuator.openFolderInNewTab(url) {
                 return true
             }

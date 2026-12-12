@@ -4,7 +4,7 @@ import AppKit
 /// classic menu on right click, and owns the global hot key, Archicad's global
 /// search remap and the one-time startup migration.
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     nonisolated static let urlScheme = "apoche"
     static weak var shared: AppDelegate?
 
@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let settingsWindow = SettingsWindowController()
     private var statusItem: NSStatusItem?
     private var hotKey: GlobalHotKey?
+    private var copyPathHotKey: GlobalHotKey?
     private var keyTapTimer: Timer?
     private var launchComplete = false
     private var pendingURLs: [String] = []
@@ -39,11 +40,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             name: AddBookmarkNotification.name,
             object: nil
         )
-        ShortcutConfig.startServingChanges()
-        ShortcutStore.shared.start()
-
         installStatusItem()
         registerHotKey()
+        registerFinderHotKey()
         startSearchKeyTap()
 
         launchComplete = true
@@ -245,6 +244,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Re-registers the global combinations after Settings changed one. Carbon
+    /// has no "change" call: the old hot key must be released first.
+    func reloadHotKeys() {
+        hotKey = nil
+        copyPathHotKey = nil
+        registerHotKey()
+        registerFinderHotKey()
+        Self.log("hot keys reloaded: HUD \(Settings.shared.launcher.display), Copy Path \(ShortcutSettings.copyPath.display)")
+    }
+
+    /// While a recorder is listening, the registered combinations must not fire
+    /// for the keys being pressed.
+    func suspendHotKeys() {
+        hotKey = nil
+        copyPathHotKey = nil
+    }
+
+    func resumeHotKeys() {
+        registerHotKey()
+        registerFinderHotKey()
+    }
+
+    /// Copy Path: the one Finder command Apoché still owns a global combination
+    /// for. Fixed, not user-editable — Settings records only the HUD launcher.
+    private func registerFinderHotKey() {
+        let combo = KeyCombo(
+            keyCode: ShortcutSettings.copyPath.keyCode,
+            carbonModifiers: ShortcutSettings.copyPath.modifiers
+        )
+        copyPathHotKey = GlobalHotKey(combo: combo) {
+            Task { @MainActor in FinderActuator.perform(.copyPath) }
+        }
+        if copyPathHotKey?.isRegistered == false {
+            Self.log("Copy Path \(ShortcutSettings.copyPath.display) is already taken by another app")
+        }
+    }
+
     private func startSearchKeyTap() {
         if !AXIsProcessTrusted() {
             let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
@@ -274,37 +310,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             image?.isTemplate = true
             button.image = image
             button.toolTip = "Apoché"
-            button.target = self
-            button.action = #selector(statusItemClicked(_:))
-            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
+
+        // A real NSStatusItem menu rather than `popUp(positioning:at:in:)`: the
+        // manual popUp made macOS draw its menu chrome into the row the first
+        // item occupies, so "Open the HUD" arrived as a bare chevron.
+        let menu = NSMenu()
+        menu.delegate = self
+        menu.autoenablesItems = false
+        item.menu = menu
         statusItem = item
     }
 
-    /// Left click opens the menu, as it does in every other menu-bar app. The
-    /// HUD is one item away (⌥⌘A, or Open the HUD), so a left click no longer
-    /// hides a menu behind a right click nobody discovers.
-    @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
-        showStatusMenu()
-    }
+    /// Called for every presentation, so the first item always says what the
+    /// click will do and only the four items exist.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
 
-    // MARK: - Menu
-
-    func showStatusMenu() {
-        let menu = buildStatusMenu()
-        guard let button = statusItem?.button else {
-            menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
-            return
-        }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 5), in: button)
-    }
-
-    private func buildStatusMenu() -> NSMenu {
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-
-        let toggleTitle = hud.isVisible ? "Hide the HUD" : "Open the HUD"
-        let toggle = NSMenuItem(title: toggleTitle,
+        let toggle = NSMenuItem(title: hud.isVisible ? "Hide the HUD" : "Open the HUD",
                                 action: #selector(toggleHUD),
                                 keyEquivalent: "a")
         toggle.keyEquivalentModifierMask = [.option, .command]
@@ -317,7 +340,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settings.target = self
         menu.addItem(settings)
 
-        let updates = NSMenuItem(title: "Check for Updates\u{2026}", action: #selector(checkForUpdates), keyEquivalent: "")
+        let updates = NSMenuItem(title: "Check for Updates\u{2026}",
+                                 action: #selector(checkForUpdates),
+                                 keyEquivalent: "")
         updates.target = self
         menu.addItem(updates)
 
@@ -326,7 +351,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let quit = NSMenuItem(title: "Quit Apoché", action: #selector(quit), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
-        return menu
+    }
+
+    // MARK: - Menu
+
+    /// QA hook (`--press menu`): opens the status menu the way a click does.
+    func showStatusMenu() {
+        statusItem?.button?.performClick(nil)
     }
 
     @objc private func toggleHUD() {
@@ -345,7 +376,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func openSettings() {
         settingsWindow.show(
             onShowOnboarding: { [weak self] in self?.onboarding.show() },
-            onSettingsChanged: { [weak self] in self?.hud.applySettings() }
+            onSettingsChanged: { [weak self] in self?.hud.applySettings() },
+            onShowBookmarks: { [weak self] in self?.hud.show(mode: .bookmarks) }
         )
     }
 

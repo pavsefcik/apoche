@@ -105,9 +105,9 @@ Panel re-centres on the screen under the pointer and animates its height change.
 ├──────────────────────────────────────────────┤
 │ content                                      │
 ├──────────────────────────────────────────────┤
-│ ↑↓ Select ↩ Open ⌘1–4 Face esc Close  ⌘R Reload │ 33 pt
-│ ⌘1 ArchiCAD ⌘2 Bookmarks ⌘3 Path History …        │ 33 pt
-│ ⌃⌥⌘C Copy Path ⇧⌘G Go to Path ⌃⌘M Merge Finders   │ 33 pt
+│ space Search ↑↓ Select ↩ Open esc Close       R │ 33 pt
+│ A ArchiCAD B Bookmarks P Path History C Copies │ 33 pt
+│ ⌥⌘C Copy Path ⇧⌘G Go to Path K Connect M Merge  │ 33 pt
 └──────────────────────────────────────────────────┘
 ```
 
@@ -218,6 +218,10 @@ Quit Apoché                         ⌘Q
 Nothing else: the Archicad instance list, the face shortcuts and "Permissions…" were removed.
 Instances are the HUD's Archicad face; permissions are a card in Settings and in onboarding.
 
+The menu is `statusItem.menu` with `menuNeedsUpdate`, **not** `popUp(positioning:at:in:)`: the
+manual popUp made macOS draw its chrome into the row the first item occupies, so "Open the HUD"
+arrived as a bare chevron.
+
 `Check for Updates…` reads an optional `ApocheUpdateFeedURL` from Info.plist
 (`{"version": "…", "url": "…"}`). Without that key it says so — it never claims "up to date"
 against a feed that does not exist.
@@ -252,9 +256,9 @@ Connect to Server. Renames: module `ApocheFinderSync`, `NSExtensionPrincipalClas
 URL scheme `apoche`, URL host names rebased. The extension bundles its own `Localized.swift`
 (two `L` symbols cannot share one module).
 
-**One** global shortcut remains: `⌃⌥⌘C` (Copy Path, macOS's own Copy as Pathname). `⇧⌥⌘G` and
-`⌃⌘M` are no longer registered globally — they are panel actions (`⇧⌘G`, `⌃⌘M`) plus buttons in
-the HUD footer, so they cannot collide with another app. A recorder may never take `⌘⌥A`.
+**One** global Finder shortcut remains: `⌥⌘C` (Copy Path, macOS's own Copy as Pathname),
+registered by `AppDelegate`, not configurable, listed in the HUD footer. `⇧⌥⌘G` and `⌃⌘M` are
+gone as registrations — Go to Path is Finder's own `⇧⌘G`, Merge is the panel command `M`.
 
 `ShortcutConfig`/`ShortcutStore` now carry only Copy Path; `shortcuts.json`
 moves to `~/Library/Application Support/Apoché/shortcuts.json`.

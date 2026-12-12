@@ -3,46 +3,39 @@ import Carbon.HIToolbox
 import ServiceManagement
 import SwiftUI
 
-/// The app's real Settings window: Finder shortcuts, HUD preferences,
-/// permission rows shared with onboarding, and About. Opened from the menu-bar
-/// menu and the HUD gear.
+/// The app's real Settings window: the HUD shortcut, HUD preferences,
+/// permission rows shared with onboarding, and About. The window title already
+/// says Apoché Settings, so the content does not repeat it.
 struct SettingsView: View {
     let onShowOnboarding: () -> Void
     let onSettingsChanged: () -> Void
+    let onShowBookmarks: () -> Void
 
-    @ObservedObject private var shortcuts = ShortcutStore.shared
     @StateObject private var permissions = OnboardingModel()
+    @State private var launcher = Settings.shared.launcher
 
     @State private var restoreLastFace = HUDSettings.restoreLastFace
     @State private var refreshInterval = HUDSettings.memoryRefreshInterval
     @State private var launchAtLogin = SettingsView.loginItemIsOn
+    @State private var openMode = OpenPreference.mode
     @State private var loginItemError: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            header
-
-            SettingsCard(title: "Global Shortcut") {
-                VStack(spacing: 6) {
-                    ForEach(ShortcutAction.allCases, id: \.self) { action in
-                        ShortcutRecorderRow(action: action, store: shortcuts)
-                    }
-                    if let conflict = shortcuts.conflict {
-                        Text(conflict)
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(.red)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
+            SettingsCard(title: "HUD Shortcut") {
+                VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
-                        Text("Apoché registers this one; Go to Path (⇧⌘G) and Merge All Finders (⌃⌘M) work inside the HUD.")
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
+                        Text("Open the HUD")
+                            .font(.system(size: 11, weight: .medium))
                         Spacer(minLength: 8)
-                        Button("Restore Defaults") { shortcuts.reset() }
-                            .controlSize(.small)
+                        LauncherRecorder(combo: $launcher) { [self] in
+                            applyLauncher()
+                        }
                     }
+                    Text("The only shortcut Apoché records. Copy Path is \u{2325}\u{2318}C \u{2014} macOS's own \u{2014} and appears in the HUD footer.")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
@@ -106,6 +99,47 @@ struct SettingsView: View {
                 }
             }
 
+            SettingsCard(title: "Opening") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Open folders from bookmarks and path history in")
+                        .font(.system(size: 12))
+                    Picker("", selection: $openMode) {
+                        ForEach(OpenMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .fixedSize()
+                    .onChange(of: openMode) { _, mode in
+                        OpenPreference.set(mode)
+                        onSettingsChanged()
+                    }
+                    Text(Permissions.hasAccessibility
+                         ? "New tabs open in the front Finder window. \u{2318}\u{21A9} always asks for the other one."
+                         : "New tabs need Accessibility access. Without it, folders open in a new window.")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            SettingsCard(title: "Bookmarks") {
+                VStack(spacing: 6) {
+                    dataRow(count(for: .bookmarks), "bookmark", "Manage") {
+                        onShowBookmarks()
+                    }
+                    Divider()
+                    dataRow(count(for: .paths), "copied path", "Clear All") {
+                        clear(.paths)
+                    }
+                    Divider()
+                    dataRow(count(for: .copies), "copy", "Clear All") {
+                        clear(.copies)
+                    }
+                }
+            }
+
             VStack(alignment: .leading, spacing: 8) {
                 Text("Permissions".uppercased())
                     .font(.system(size: 10, weight: .semibold))
@@ -153,13 +187,58 @@ struct SettingsView: View {
         }
     }
 
-    private var header: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "square.stack.3d.up.fill")
-                .font(.system(size: 18, weight: .semibold))
-            Text("Apoché Settings")
-                .font(.system(size: 18, weight: .semibold))
+    // MARK: Data rows
+
+    private enum DataKind { case bookmarks, paths, copies }
+
+    private func count(for kind: DataKind) -> Int {
+        switch kind {
+        case .bookmarks: return BookmarkStore.shared.bookmarks.count
+        case .paths: return HistoryStore.shared.entries.count
+        case .copies: return CopyHistoryStore.shared.rows.count
         }
+    }
+
+    private func dataRow(_ count: Int, _ noun: String, _ action: String, perform: @escaping () -> Void) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "doc.on.doc")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .frame(width: 14)
+            Text("\(count) \(noun)\(count == 1 ? "" : "s")")
+                .font(.system(size: 12))
+            Spacer(minLength: 8)
+            Button(action, action: perform)
+                .controlSize(.small)
+                .disabled(count == 0)
+        }
+    }
+
+    private func clear(_ kind: DataKind) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Delete")
+        alert.addButton(withTitle: "Cancel")
+        switch kind {
+        case .bookmarks:
+            alert.messageText = "Delete all bookmarks?"
+            alert.informativeText = "\(count(for: .bookmarks)) entries. The files themselves are not touched."
+        case .paths:
+            alert.messageText = "Clear the path history?"
+            alert.informativeText = "\(count(for: .paths)) entries."
+        case .copies:
+            alert.messageText = "Clear the copy history?"
+            alert.informativeText = "\(count(for: .copies)) entries."
+        }
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        switch kind {
+        case .bookmarks: try? BookmarkStore.shared.clearAll()
+        case .paths: HistoryStore.shared.clear()
+        case .copies: CopyHistoryStore.shared.clear()
+        }
+        // Redraw the counts (they are read straight from the stores).
+        refresh()
     }
 
     private var versionString: String {
@@ -178,6 +257,8 @@ struct SettingsView: View {
         launchAtLogin = Self.loginItemIsOn
         restoreLastFace = HUDSettings.restoreLastFace
         refreshInterval = HUDSettings.memoryRefreshInterval
+        openMode = OpenPreference.mode
+        launcher = Settings.shared.launcher
     }
 
     /// A registered item that macOS still wants approved is on, not off —
@@ -187,6 +268,11 @@ struct SettingsView: View {
         case .enabled, .requiresApproval: return true
         default: return false
         }
+    }
+
+    private func applyLauncher() {
+        Settings.shared.launcher = launcher
+        AppDelegate.shared?.reloadHotKeys()
     }
 
     private func updateLoginItem(enabled: Bool) {
@@ -204,32 +290,31 @@ struct SettingsView: View {
     }
 }
 
-// MARK: - Shortcut recorder
+// MARK: - Launcher recorder
 
-private struct ShortcutRecorderRow: View {
-    let action: ShortcutAction
-    @ObservedObject var store: ShortcutStore
+/// Records the HUD combination. Separate from the old Finder recorders because
+/// there is exactly one combination to record and it lives in `Settings`, next
+/// to the global hot key that uses it.
+private struct LauncherRecorder: View {
+    @Binding var combo: KeyCombo
+    let onChange: () -> Void
 
     @State private var recording = false
     @State private var monitor: Any?
+    @State private var message: String?
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: symbol)
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .frame(width: 14)
-
-            Text(action.title)
-                .font(.system(size: 11, weight: .medium))
-                .lineLimit(1)
-
-            Spacer(minLength: 8)
-
+        HStack(spacing: 6) {
+            if let message {
+                Text(message)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.red)
+                    .lineLimit(1)
+            }
             Button {
                 recording ? stopRecording() : startRecording()
             } label: {
-                Text(recording ? "Press keys…" : store.settings[action].display)
+                Text(recording ? "Press keys…" : combo.display)
                     .font(.system(size: 10.5, design: .monospaced))
                     .frame(minWidth: 76)
             }
@@ -238,50 +323,60 @@ private struct ShortcutRecorderRow: View {
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .strokeBorder(recording ? Color.accentColor : Color.clear, lineWidth: 1.5)
             )
+            .help("Click, then press the new combination. Escape cancels.")
         }
         .onDisappear { stopRecording() }
-    }
-
-    private var symbol: String {
-        switch action {
-        case .copyPath: return "doc.on.doc"
-        }
     }
 
     private func startRecording() {
         stopRecording()
         recording = true
-        store.suspend()
+        message = nil
+        // The registered hot key must not fire for the combination being typed.
+        AppDelegate.shared?.suspendHotKeys()
 
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            // Escape cancels without changing anything.
             if event.keyCode == UInt16(kVK_Escape) {
                 stopRecording()
                 return nil
             }
 
-            guard let shortcut = Shortcut(event: event) else {
+            var flags: UInt32 = 0
+            if event.modifierFlags.contains(.command) { flags |= UInt32(cmdKey) }
+            if event.modifierFlags.contains(.option) { flags |= UInt32(optionKey) }
+            if event.modifierFlags.contains(.control) { flags |= UInt32(controlKey) }
+            if event.modifierFlags.contains(.shift) { flags |= UInt32(shiftKey) }
+            guard flags != 0,
+                  let characters = event.charactersIgnoringModifiers,
+                  characters.count == 1 else {
                 NSSound.beep()
                 return nil
             }
 
-            if store.set(shortcut, for: action) {
-                stopRecording()
-            } else {
+            let candidate = KeyCombo(
+                keyCode: UInt32(event.keyCode),
+                carbonModifiers: flags
+            )
+
+            if let conflict = HotKeyValidation.conflict(for: candidate) {
+                message = conflict
                 NSSound.beep()
+                return nil
             }
+
+            combo = candidate
+            stopRecording()
+            onChange()
             return nil
         }
     }
 
     private func stopRecording() {
         guard recording || monitor != nil else { return }
-        if let monitor {
-            NSEvent.removeMonitor(monitor)
-        }
+        if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         recording = false
-        store.resume()
+        AppDelegate.shared?.resumeHotKeys()
     }
 }
 
@@ -319,7 +414,8 @@ final class SettingsWindowController {
     func isConfigured() -> Bool {
         let window = makeWindow(
             onShowOnboarding: {},
-            onSettingsChanged: {}
+            onSettingsChanged: {},
+            onShowBookmarks: {}
         )
         let width = window.contentViewController?.view.fittingSize.width ?? 0
         return window.styleMask.contains(.titled)
@@ -329,11 +425,13 @@ final class SettingsWindowController {
     }
 
     func show(onShowOnboarding: @escaping () -> Void,
-              onSettingsChanged: @escaping () -> Void) {
+              onSettingsChanged: @escaping () -> Void,
+              onShowBookmarks: @escaping () -> Void) {
         if window == nil {
             let window = makeWindow(
                 onShowOnboarding: onShowOnboarding,
-                onSettingsChanged: onSettingsChanged
+                onSettingsChanged: onSettingsChanged,
+                onShowBookmarks: onShowBookmarks
             )
             window.center()
             self.window = window
@@ -343,9 +441,11 @@ final class SettingsWindowController {
     }
 
     private func makeWindow(onShowOnboarding: @escaping () -> Void,
-                            onSettingsChanged: @escaping () -> Void) -> NSWindow {
+                            onSettingsChanged: @escaping () -> Void,
+                            onShowBookmarks: @escaping () -> Void) -> NSWindow {
         let root = SettingsView(onShowOnboarding: onShowOnboarding,
-                                onSettingsChanged: onSettingsChanged)
+                                onSettingsChanged: onSettingsChanged,
+                                onShowBookmarks: onShowBookmarks)
         let hosting = NSHostingController(rootView: root)
         let window = NSWindow(contentViewController: hosting)
         window.title = "Apoché Settings"

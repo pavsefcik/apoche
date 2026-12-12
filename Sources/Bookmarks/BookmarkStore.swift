@@ -76,6 +76,12 @@ final class BookmarkStore: ObservableObject {
         bookmarks = updated
     }
 
+    /// Used by Settings ▸ Bookmarks ▸ Clear All.
+    func clearAll() throws {
+        try save([])
+        bookmarks = []
+    }
+
     func hasPath(_ path: String) -> Bool {
         bookmarks.contains { $0.path == path }
     }

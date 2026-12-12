@@ -142,3 +142,29 @@ final class Settings {
         }
     }
 }
+
+// MARK: - Shortcut validation
+
+/// What a recorder must refuse. Both rules are user-visible dead ends: a
+/// combination another app owns never fires, and Copy Path's combination is
+/// registered outside the Settings window, so handing it out here would make
+/// the loser of that registration race silently do nothing.
+enum HotKeyValidation {
+    static var copyPathCombo: KeyCombo {
+        KeyCombo(keyCode: ShortcutSettings.copyPath.keyCode,
+                 carbonModifiers: ShortcutSettings.copyPath.modifiers)
+    }
+
+    static func conflict(for candidate: KeyCombo) -> String? {
+        if candidate == copyPathCombo {
+            return "Copy Path already uses that."
+        }
+        if candidate.carbonModifiers == 0 {
+            return "Add a modifier."
+        }
+        if !GlobalHotKey.isAvailable(candidate) {
+            return "Another app already uses that."
+        }
+        return nil
+    }
+}

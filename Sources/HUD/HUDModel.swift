@@ -18,7 +18,18 @@ final class HUDModel: ObservableObject {
             }
         }
 
-        /// 1-based position, so the face is ⌘1…⌘4 like a Settings tab.
+        /// The bare-letter command. Safe because the panel is a list at rest and
+        /// the search field only takes the keyboard after space.
+        var letter: String {
+            switch self {
+            case .archicad: return "A"
+            case .bookmarks: return "B"
+            case .paths: return "P"
+            case .copies: return "C"
+            }
+        }
+
+        /// 1-based position, so the face also answers to ⌘1…⌘4 like a Settings tab.
         var number: Int {
             switch self {
             case .archicad: return 1
@@ -28,7 +39,7 @@ final class HUDModel: ObservableObject {
             }
         }
 
-        var keyLabel: String { "\u{2318}\(number)" }
+        var keyLabel: String { letter }
     }
 
     nonisolated static let modeDefaultsKey = "apoche.hudMode"
@@ -110,7 +121,8 @@ final class HUDModel: ObservableObject {
             UserDefaults.standard.set(newMode.rawValue, forKey: Self.modeDefaultsKey)
         }
         reload()
-        requestFocus()
+        // The controller puts the panel back into command mode; focusing the
+        // search field here would re-arm typing on every face switch.
         modeHandler?(newMode)
     }
 
@@ -180,8 +192,9 @@ final class HUDModel: ObservableObject {
         selection = index
     }
 
-    /// Return / click / 1–9 on the selected row.
-    func commitSelection() {
+    /// Return / click on the selected row. `openMode` overrides the stored
+    /// New window / New tab preference for this one open (⌥↩, context menu).
+    func commitSelection(openMode: OpenMode? = nil) {
         switch mode {
         case .archicad:
             guard instances.indices.contains(selection) else {
@@ -190,9 +203,9 @@ final class HUDModel: ObservableObject {
             }
             commitHandler?(instances[selection])
         case .bookmarks:
-            bookmarks.commit()
+            bookmarks.commit(openMode: openMode)
         case .paths:
-            paths.commit()
+            paths.commit(openMode: openMode)
         case .copies:
             copies.copySelected()
         }

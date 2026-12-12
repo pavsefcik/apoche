@@ -32,24 +32,23 @@ see a different app each time.
 | Key | Action |
 | --- | --- |
 | `⌘⌥A` | open / close the HUD (global) |
-| `⌘1` `⌘2` `⌘3` `⌘4` | Archicad · Bookmarks · Path History · Copy History |
-| `⌃Tab` / `⌃⇧Tab` | next / previous face |
+| `space` | arm the search field (the space is typed, so `New York` works) |
+| `⌘F` | same, for anyone who does not know the leader |
+| `A` `B` `P` `C` | Archicad · Bookmarks · Path History · Copy History |
+| `⌘1`–`⌘4`, `⌃Tab` | the same faces, natively |
 | `↑` `↓` | move selection |
 | `↩` | open / switch / commit |
-| `⌘C` | copy the selected path, staying in the panel |
-| `⌘S` | save the current selection as a bookmark |
-| `⌘R` | reload the current face |
-| `esc` | cancel editor, end delete mode, clear search, then close |
-| `⌃⌥⌘C` | Copy Path in Finder (global, macOS's Copy as Pathname) |
-| `⇧⌘G` | Go to Path in Finder (panel only) |
-| `⌃⌘M` | Merge All Finders (panel only) |
+| `⌥↩` | open in the other container (new window ↔ new tab) |
+| `S` | save the current selection as a bookmark |
+| `K` / `M` | Connect to Server / Merge All Finders |
+| `R` | reload the current face |
+| `esc` | cancel editor, end delete mode, clear search, leave search mode, then close |
+| `⌥⌘C` | Copy Path in Finder (global, macOS's Copy as Pathname) |
+| `⇧⌘G` | Go to Path in Finder (Finder's own) |
 
-**No bare-letter commands.** Each face is a search field, so a plain key must stay a
-character — typing a bookmark name used to switch faces. Faces are `⌘1…⌘4` like a
-Settings tab, and the three Finder commands appear in the footer's bottom row.
-
-Only `⌘⌥A` and Copy Path are registered globally; `⇧⌘G` and `⌃⌘M` are panel actions,
-so Apoché cannot fight another app for them.
+**The panel is a list at rest.** Bare letters are commands only because the search
+field does not take the keyboard until `space` (or `⌘F`, or a click) arms it — so
+typing never switches faces, and switching faces never eats a keystroke.
 
 Copy Path is configurable in Settings; `⌘⌥A` is the HUD
 hot key. No other global hot keys are registered.
@@ -139,8 +138,12 @@ focused. Escape steps back one level (editor → delete mode → filter → pane
 
 `Settings…` in the menu-bar menu and the HUD gear open the same window:
 
-- **Global Shortcut** — record Copy Path (`⌃⌥⌘C` by default, macOS's own
-  Copy as Pathname), with conflict detection and Restore Defaults.
+- **HUD Shortcut** — record `⌘⌥A`; refuses Copy Path's combination and any
+  combination another app already owns.
+- **Opening** — New window / New tab for folders opened from bookmarks and path
+  history, with the note that tabs need Accessibility.
+- **Bookmarks** — live counts with **Manage** (opens the Bookmarks face) and
+  **Clear All** for the path and copy histories (confirmation required).
 - **HUD** — restore-last-face, Archicad RAM refresh interval and Launch at
   Login.
 - **Permissions** — the same live rows as onboarding.

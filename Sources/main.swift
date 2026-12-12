@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 
 // CLI hooks run before NSApplication exists so they work in a plain shell
 // (scripts/smoke.sh drives them unattended).
@@ -217,23 +218,20 @@ func runSelfTest() -> Bool {
     check("settings window", settingsWindow.isConfigured(),
           "520 pt titled, shortcuts + HUD + permissions + about")
 
-    let shortcuts = ShortcutConfig.load()
-    // One global shortcut only: Copy Path on macOS's own Copy as Pathname.
-    // Everything else is either the system's (⇧⌘G) or HUD-local by design.
+    // One fixed Finder combination, one recordable HUD combination.
     check("finder shortcuts",
-          ShortcutSettings.standard.copyPath.display == "\u{2303}\u{2325}\u{2318}C"
-            && shortcuts.copyPath.display == ShortcutSettings.standard.copyPath.display,
-          "standard \(ShortcutSettings.standard.copyPath.display) · stored \(shortcuts.copyPath.display) · "
-            + "\(ShortcutSettings.goToPath.display) and \(ShortcutSettings.mergeWindows.display) panel-only")
+          ShortcutSettings.copyPath.display == "\u{2325}\u{2318}C"
+            && ShortcutSettings.goToPath.display == "\u{21E7}\u{2318}G",
+          "Copy Path \(ShortcutSettings.copyPath.display) fixed · Go to Path \(ShortcutSettings.goToPath.display) is Finder's")
 
-    // A recorder must not hand out the HUD launcher's combination: the loser of
-    // that registration race is a shortcut that silently does nothing.
-    let clash = Shortcut(keyCode: combo.keyCode, modifiers: combo.carbonModifiers, key: "A")
-    let store = ShortcutStore.shared
-    store.start()
-    check("shortcut conflict", store.set(clash, for: .copyPath) == false,
-          store.conflict ?? "launcher combination rejected")
-    store.reset()
+    // A recorder must not hand out a combination that another registration
+    // already owns: the loser of that race is a shortcut that silently dies.
+    let freeCombo = KeyCombo(keyCode: UInt32(kVK_ANSI_9),
+                             carbonModifiers: UInt32(cmdKey | controlKey | optionKey))
+    check("shortcut conflict",
+          HotKeyValidation.conflict(for: HotKeyValidation.copyPathCombo) != nil
+            && HotKeyValidation.conflict(for: freeCombo) == nil,
+          "Copy Path \(HotKeyValidation.copyPathCombo.display) rejected · \(freeCombo.display) accepted")
 
     // Migration hardening, against throwaway fixtures so the owner's real
     // Alt Right and Apoché folders are never touched.
@@ -312,21 +310,33 @@ func runSelfTest() -> Bool {
 
     try? FileManager.default.removeItem(at: fixtureRoot)
 
-    // Real focus, not synthesised keystrokes: the panel must be key while it is
-    // open, and each list face must put the search field's editor in front.
+    // Real focus, not synthesised keystrokes. Each face now opens in command
+    // mode (the list has the keys), and the space leader arms the search field.
     let frontmostBefore = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
     print("· frontmost before: \(frontmostBefore)")
     for mode in [HUDModel.Mode.bookmarks, .paths, .copies] {
         hud.show(mode: mode)
         RunLoop.main.run(until: Date().addingTimeInterval(0.7))
         if let report = hud.focusReport() {
-            let fieldEditor = report.firstResponder.contains("Text")
             check("focus \(mode.rawValue)",
-                  report.isKeyWindow && fieldEditor && report.canBecomeKey,
-                  "key=\(report.isKeyWindow) responder=\(report.firstResponder) canBecomeKey=\(report.canBecomeKey)")
+                  report.isKeyWindow && !report.firstResponder.contains("Text"),
+                  "command mode: key=\(report.isKeyWindow) responder=\(report.firstResponder)")
         } else {
             check("focus \(mode.rawValue)", false, "panel missing")
         }
+
+        // The space leader: typing is armed by space, and the space is typed.
+        hud.applySearchQuery("")
+        hud.performTestKeys(["space"])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.9))
+        if let report = hud.focusReport() {
+            check("search \(mode.rawValue)",
+                  report.firstResponder.contains("Text"),
+                  "space armed the field: responder=\(report.firstResponder)")
+        } else {
+            check("search \(mode.rawValue)", false, "panel missing")
+        }
+
         hud.hide(restoringFocus: true)
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
     }

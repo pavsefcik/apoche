@@ -28,12 +28,12 @@ struct HUDFooter: View {
 
     private var hintRow: some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
+            hint("space", "Search")
             hint("\u{2191}\u{2193}", "Select")
             hint("\u{21A9}", "Open")
-            hint("\u{2318}1\u{2013}4", "Face")
             hint("esc", "Close")
             Spacer(minLength: 8)
-            hint("\u{2318}R", "Reload")
+            hint("R", "Reload")
         }
         .padding(.horizontal, 16)
     }
@@ -50,10 +50,10 @@ struct HUDFooter: View {
             modeButton(.copies)
             Spacer(minLength: 6)
             Button(action: onSaveBookmark) {
-                keyed("\u{2318}S", "Save as Bookmark", active: false)
+                keyed("S", "Save as Bookmark", active: false)
             }
             .buttonStyle(.plain)
-            .help("Save the current selection as a bookmark (\u{2318}S)")
+            .help("Save the current selection as a bookmark (S)")
         }
         .padding(.horizontal, 10)
     }
@@ -71,16 +71,17 @@ struct HUDFooter: View {
             }
         }
         .buttonStyle(.plain)
-        .help("\(mode.title) (\u{2318}\(mode.number))")
+        .help("\(mode.title) (\(mode.letter), or \u{2318}\(mode.number))")
     }
 
     // MARK: Row 3 — Finder commands
 
     private var actionRow: some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
-            action("C", modifiers: "\u{2303}\u{2325}\u{2318}", "Copy Path", .copyPath)
+            action("C", modifiers: "\u{2325}\u{2318}", "Copy Path", .copyPath)
             action("G", modifiers: "\u{21E7}\u{2318}", "Go to Path", .goToFolder)
-            action("M", modifiers: "\u{2303}\u{2318}", "Merge All Finders", .mergeWindows)
+            hint("K", "Connect")
+            hint("M", "Merge All Finders")
             Spacer(minLength: 8)
         }
         .padding(.horizontal, 16)

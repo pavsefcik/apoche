@@ -25,7 +25,6 @@ final class FinderSync: FIFinderSync {
     override init() {
         super.init()
 
-        ShortcutConfig.startObservingChanges()
         updateMonitoredDirectories()
 
         // Drives come and go while Finder is running (SMB shares, USB sticks,
@@ -83,11 +82,9 @@ final class FinderSync: FIFinderSync {
 
         let submenu = NSMenu(title: FinderMenu.title)
         submenu.autoenablesItems = false
-        let shortcuts = ShortcutConfig.load()
-
-        add(submenu, descriptor: FinderMenu.copyPath, shortcut: shortcuts.copyPath)
-        // Go to Path and Merge All Finders have no registered shortcut any more;
-        // showing one here would promise a key that only works inside the HUD.
+        add(submenu, descriptor: FinderMenu.copyPath, shortcut: ShortcutSettings.copyPath)
+        // Go to Path is Finder's own ⇧⌘G and Merge All Finders is a HUD command;
+        // showing either here would promise a key that does not work in Finder.
         add(submenu, descriptor: FinderMenu.pastePath)
         submenu.addItem(.separator())
         add(submenu, descriptor: FinderMenu.addBookmark)
