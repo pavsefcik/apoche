@@ -59,7 +59,8 @@ final class HUDModel: ObservableObject {
         let installed = Archicad.isInstalled()
         self.archicadInstalled = installed
         let available = installed || demoRows != nil
-        if let raw = UserDefaults.standard.string(forKey: Self.modeDefaultsKey),
+        if HUDSettings.restoreLastFace,
+           let raw = UserDefaults.standard.string(forKey: Self.modeDefaultsKey),
            let stored = Mode(rawValue: raw) {
             mode = (stored == .archicad && !available) ? .bookmarks : stored
         } else {

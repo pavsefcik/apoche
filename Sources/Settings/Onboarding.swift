@@ -54,6 +54,111 @@ final class OnboardingModel: ObservableObject {
     }
 }
 
+// MARK: - Permission rows
+
+/// The four permission rows, shared by onboarding and Settings so the two
+/// windows cannot drift apart.
+struct PermissionRows: View {
+    @ObservedObject var model: OnboardingModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            PermissionStatusRow(
+                title: "Accessibility",
+                why: "Required for ⌘⌥A, Archicad window titles and the Finder selection.",
+                status: model.accessibility ? "Granted" : "Required",
+                statusColor: model.accessibility ? .green : .orange,
+                icon: model.accessibility ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
+                iconColor: model.accessibility ? .green : .orange,
+                action: Permissions.openAccessibilitySettings
+            )
+            divider
+            PermissionStatusRow(
+                title: "Screen Recording",
+                why: "Optional. Names Archicad projects whose windows are on another Space.",
+                status: model.screenRecording ? "Granted" : "Optional",
+                statusColor: model.screenRecording ? .green : .secondary,
+                icon: model.screenRecording ? "checkmark.circle.fill" : "circle.dashed",
+                iconColor: model.screenRecording ? .green : .secondary,
+                action: Permissions.openScreenRecordingSettings
+            )
+            divider
+            PermissionStatusRow(
+                title: "Automation → Finder",
+                why: "Lets Apoché read the Finder selection so Add Bookmark can prefill it.",
+                status: model.automation,
+                statusColor: model.automationGranted ? .green : .orange,
+                icon: model.automationGranted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
+                iconColor: model.automationGranted ? .green : .orange,
+                action: Permissions.openAutomationSettings
+            )
+            divider
+            PermissionStatusRow(
+                title: "Launch at Login",
+                why: "Optional. Starts Apoché automatically when you log in.",
+                status: model.loginItemLabel,
+                statusColor: model.loginItem == .enabled ? .green : .secondary,
+                icon: model.loginItem == .enabled ? "checkmark.circle.fill" : "circle.dashed",
+                iconColor: model.loginItem == .enabled ? .green : .secondary,
+                action: Permissions.openLoginItemsSettings
+            )
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.primary.opacity(0.04))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+        )
+    }
+
+    private var divider: some View {
+        Rectangle()
+            .fill(Color.primary.opacity(0.07))
+            .frame(height: 1)
+            .padding(.leading, 38)
+    }
+}
+
+struct PermissionStatusRow: View {
+    let title: String
+    let why: String
+    let status: String
+    let statusColor: Color
+    let icon: String
+    let iconColor: Color
+    let action: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(iconColor)
+                .frame(width: 18, height: 18)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    Text(title)
+                        .font(.system(size: 12.5, weight: .semibold))
+                    Spacer(minLength: 4)
+                    Text(status)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(statusColor)
+                }
+                Text(why)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Button("Open Settings", action: action)
+                .controlSize(.small)
+                .fixedSize()
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+    }
+}
+
 // MARK: - Onboarding window
 
 struct OnboardingView: View {
@@ -90,96 +195,7 @@ struct OnboardingView: View {
     }
 
     private var rows: some View {
-        VStack(spacing: 0) {
-            permissionRow(
-                title: "Accessibility",
-                why: "Required for ⌘⌥A, Archicad window titles and the Finder selection.",
-                status: model.accessibility ? "Granted" : "Required",
-                statusColor: model.accessibility ? .green : .orange,
-                icon: model.accessibility ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
-                iconColor: model.accessibility ? .green : .orange,
-                action: Permissions.openAccessibilitySettings
-            )
-            divider
-            permissionRow(
-                title: "Screen Recording",
-                why: "Optional. Names Archicad projects whose windows are on another Space.",
-                status: model.screenRecording ? "Granted" : "Optional",
-                statusColor: model.screenRecording ? .green : .secondary,
-                icon: model.screenRecording ? "checkmark.circle.fill" : "circle.dashed",
-                iconColor: model.screenRecording ? .green : .secondary,
-                action: Permissions.openScreenRecordingSettings
-            )
-            divider
-            permissionRow(
-                title: "Automation → Finder",
-                why: "Lets Apoché read the Finder selection so Add Bookmark can prefill it.",
-                status: model.automation,
-                statusColor: model.automationGranted ? .green : .orange,
-                icon: model.automationGranted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
-                iconColor: model.automationGranted ? .green : .orange,
-                action: Permissions.openAutomationSettings
-            )
-            divider
-            permissionRow(
-                title: "Launch at Login",
-                why: "Optional. Starts Apoché automatically when you log in.",
-                status: model.loginItemLabel,
-                statusColor: model.loginItem == .enabled ? .green : .secondary,
-                icon: model.loginItem == .enabled ? "checkmark.circle.fill" : "circle.dashed",
-                iconColor: model.loginItem == .enabled ? .green : .secondary,
-                action: Permissions.openLoginItemsSettings
-            )
-        }
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(0.04))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-        )
-    }
-
-    private var divider: some View {
-        Rectangle()
-            .fill(Color.primary.opacity(0.07))
-            .frame(height: 1)
-            .padding(.leading, 38)
-    }
-
-    private func permissionRow(title: String,
-                               why: String,
-                               status: String,
-                               statusColor: Color,
-                               icon: String,
-                               iconColor: Color,
-                               action: @escaping () -> Void) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: icon)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(iconColor)
-                .frame(width: 18, height: 18)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 8) {
-                    Text(title)
-                        .font(.system(size: 12.5, weight: .semibold))
-                    Spacer(minLength: 4)
-                    Text(status)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(statusColor)
-                }
-                Text(why)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Button("Open Settings", action: action)
-                .controlSize(.small)
-                .fixedSize()
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        PermissionRows(model: model)
     }
 
     private var footer: some View {

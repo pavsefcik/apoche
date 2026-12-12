@@ -176,6 +176,9 @@ func runSelfTest() -> Bool {
     let onboarding = OnboardingWindowController()
     check("onboarding window", onboarding.isConfigured(),
           "460 pt titled, closable, Continue gated on Accessibility")
+    let settingsWindow = SettingsWindowController()
+    check("settings window", settingsWindow.isConfigured(),
+          "520 pt titled, shortcuts + HUD + permissions + about")
 
     let shortcuts = ShortcutConfig.load()
     check("finder shortcuts", shortcuts == .standard,

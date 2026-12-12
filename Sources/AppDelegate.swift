@@ -2,7 +2,7 @@ import AppKit
 
 /// Menu-bar shell: the status item toggles the HUD on left click, shows the
 /// classic menu on right click, and owns the global hot key, Archicad's global
-/// search remap and the one-time migration from Alt Right.
+/// search remap and the one-time startup migration.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     nonisolated static let urlScheme = "apoche"
@@ -27,7 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         NSApp.setActivationPolicy(.accessory)
 
-        hud.onShowMenu = { [weak self] in self?.showStatusMenu() }
+        hud.onShowSettings = { [weak self] in self?.openSettings() }
         BookmarkCoordinator.shared.hud = hud
         BookmarkCoordinator.shared.start()
         PasteboardWatcher.shared.start()
@@ -386,9 +386,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openSettings() {
-        settingsWindow.show { [weak self] in
-            self?.onboarding.show()
-        }
+        settingsWindow.show(
+            onShowOnboarding: { [weak self] in self?.onboarding.show() },
+            onSettingsChanged: { [weak self] in self?.hud.applySettings() }
+        )
     }
 
     @objc private func openOnboarding() {

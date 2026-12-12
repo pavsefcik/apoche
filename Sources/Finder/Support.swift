@@ -2,29 +2,6 @@ import AppKit
 import ApplicationServices
 import SwiftUI
 
-enum Shell {
-    @discardableResult
-    static func run(_ launchPath: String, _ arguments: [String]) -> String {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: launchPath)
-        process.arguments = arguments
-
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = Pipe()
-
-        do {
-            try process.run()
-            process.waitUntilExit()
-        } catch {
-            return ""
-        }
-
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        return String(decoding: data, as: UTF8.self)
-    }
-}
-
 /// Spotlight on macOS 26/27 is an overlay: `NSWorkspace.frontmostApplication`
 /// often keeps reporting the app underneath. The system-wide focused
 /// accessibility element is the reliable signal; the window check stays as a
@@ -94,31 +71,7 @@ enum SpotlightDetector {
     }
 }
 
-enum ExtensionStatus {
-    static let bundleIdentifier = "com.pavel.apoche.FinderSync"
-
-    /// Lines from `pluginkit -m` look like: `+    com.pavel.apoche.FinderSync(1.0)`
-    private static func lines() -> [String] {
-        Shell.run("/usr/bin/pluginkit", ["-m", "-i", bundleIdentifier])
-            .split(separator: "\n")
-            .map(String.init)
-            .filter { $0.contains(bundleIdentifier) }
-    }
-
-    static var isRegistered: Bool {
-        !lines().isEmpty
-    }
-
-    static var isEnabled: Bool {
-        lines().contains { $0.hasPrefix("+") }
-    }
-
-    static func restartFinder() {
-        Shell.run("/usr/bin/killall", ["Finder"])
-    }
-}
-
-// MARK: - App info
+// MARK: - App
 
 /// Brings the accessory app forward without deprecated activation APIs.
 @MainActor
@@ -129,16 +82,6 @@ enum AppActivation {
         } else {
             NSApp.activate(ignoringOtherApps: true)
         }
-    }
-}
-
-enum AppInfo {
-    /// Marketing version from the bundle, so the window cannot disagree with
-    /// the build that is actually running. "v0.101.0", or "" if unreadable.
-    static var version: String {
-        let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-        let trimmed = short.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? "" : "v" + trimmed
     }
 }
 
@@ -314,7 +257,7 @@ func pathSymbol(_ path: String) -> String {
 /// tracks its own pointer instead of the list keeping one global hover id.
 struct ListRowHighlight: ViewModifier {
     var selected: Bool
-    var cornerRadius: CGFloat = 10
+    var cornerRadius: CGFloat = 7
 
     @State private var hovering = false
 

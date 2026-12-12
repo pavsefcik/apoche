@@ -8,9 +8,8 @@ import SwiftUI
 final class HUDController: NSObject {
     let model: HUDModel
 
-    /// Menu shown by the header's gear button. The app delegate supplies the
-    /// same menu the status item's right click shows.
-    var onShowMenu: (() -> Void)?
+    /// Opens Settings from the header's gear button.
+    var onShowSettings: (() -> Void)?
 
     private var panel: HUDPanel?
     private(set) var isVisible = false
@@ -127,11 +126,16 @@ final class HUDController: NSObject {
 
     private func startMemoryTimer() {
         memoryTimer?.invalidate()
-        let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: HUDSettings.memoryRefreshInterval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.model.refreshMemory() }
         }
         RunLoop.main.add(timer, forMode: .common)
         memoryTimer = timer
+    }
+
+    /// Re-reads the HUD preferences after the Settings window changes them.
+    func applySettings() {
+        if isVisible { startMemoryTimer() }
     }
 
     // MARK: Face / editor entry points
@@ -247,7 +251,7 @@ final class HUDController: NSObject {
 
         let root = HUDView(
             model: model,
-            onShowMenu: { [weak self] in self?.onShowMenu?() },
+            onShowSettings: { [weak self] in self?.onShowSettings?() },
             onSaveBookmark: { [weak self] in self?.model.saveBookmark() },
             onCloseHUD: { [weak self] in self?.hide(restoringFocus: false) }
         )

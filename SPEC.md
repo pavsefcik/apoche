@@ -279,7 +279,7 @@ Exit non-zero if any step fails. It must run unattended and be re-runnable.
 | Panel radius | 16 continuous |
 | Hairline | `Color.white.opacity(0.12)` 1 pt |
 | Row height | Archicad 52, list rows as in alt-right |
-| Row selection | accent 22% fill, 3 pt leading bar, radius 10 |
+| Row shape | List rows: radius 7, 10 pt horizontal / 6 pt vertical insets, accent 22% fill plus a 3 pt leading bar (28 pt high, 3 pt inset). Archicad rows: radius 10, 10 pt horizontal inset, 52 pt high, same accent fill and 3 pt leading bar |
 | Numbers | SF rounded semibold 11, 22×22 circle |
 | Header | 43 pt, title 13 semibold, meta 11 secondary |
 | Footer | 2 × 33 pt, 10.5 pt labels, key caps 10 semibold rounded on `primary.opacity(0.08)`, radius 4 |

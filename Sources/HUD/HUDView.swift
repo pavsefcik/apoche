@@ -9,19 +9,19 @@ struct HUDView: View {
     @ObservedObject private var bookmarks: BookmarksPanelModel
     @ObservedObject private var paths: PathsPanelModel
     @ObservedObject private var copies: CopiesPanelModel
-    let onShowMenu: () -> Void
+    let onShowSettings: () -> Void
     let onSaveBookmark: () -> Void
     let onCloseHUD: () -> Void
 
     init(model: HUDModel,
-         onShowMenu: @escaping () -> Void,
+         onShowSettings: @escaping () -> Void,
          onSaveBookmark: @escaping () -> Void,
          onCloseHUD: @escaping () -> Void) {
         self.model = model
         _bookmarks = ObservedObject(wrappedValue: model.bookmarks)
         _paths = ObservedObject(wrappedValue: model.paths)
         _copies = ObservedObject(wrappedValue: model.copies)
-        self.onShowMenu = onShowMenu
+        self.onShowSettings = onShowSettings
         self.onSaveBookmark = onSaveBookmark
         self.onCloseHUD = onCloseHUD
     }
@@ -61,13 +61,13 @@ struct HUDView: View {
             Text(Settings.shared.launcher.display)
                 .font(.system(size: 11, weight: .medium, design: .rounded))
                 .foregroundStyle(.tertiary)
-            Button(action: onShowMenu) {
+            Button(action: onShowSettings) {
                 Image(systemName: "gearshape")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
-            .help("Apoché menu")
+            .help("Settings")
             .padding(.leading, 2)
         }
         .padding(.horizontal, 16)

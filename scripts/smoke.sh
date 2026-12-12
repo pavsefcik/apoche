@@ -97,7 +97,7 @@ SELFTEST_STATUS=$?
 echo "$SELFTEST_OUT"
 if [ "$SELFTEST_STATUS" -eq 0 ]; then pass "--selftest"; else fail "--selftest"; fi
 for name in "onboarding" "accessibility" "screen recording" "automation finder" "login item" "onboarding window" \
-            "migration missing source" "migration corrupt source" "migration copy failure"; do
+            "settings window" "migration missing source" "migration corrupt source" "migration copy failure"; do
   if printf '%s\n' "$SELFTEST_OUT" | grep -q "^ok  $name "; then
     pass "selftest: $name"
   else

@@ -1,73 +1,107 @@
 # Apoché
 
-A macOS menu-bar HUD that merges [Alt Right](../alt-right) and
-[ArchiHUD](../archihud): one `⌘⌥A` panel with Archicad instances, bookmarks,
-path history and copy history, plus Alt Right's Finder Sync extension.
+A macOS menu-bar HUD for Archicad work: one `⌘⌥A` panel with running
+Archicad instances, bookmarks, path history and copy history, plus a Finder
+Sync extension for path and window commands. There is one panel, no Dock icon
+and no popovers.
 
-`SPEC.md` is the source of truth. The app has the single HUD panel with all
-four faces — Archicad instances, bookmarks, path history and copy history —
-plus the inline bookmark editor (`S`). The Finder Sync extension is still a
-skeleton. `⌘⌥A` (or a left click on the status item) toggles the HUD; right
-click shows the menu.
+`SPEC.md` is the source of truth for behaviour and layout.
 
 ## Requirements
 
 - Apple Silicon Mac, macOS 26 or later
 - Xcode command-line tools (`swiftc`, `codesign`, `iconutil`)
-- No Xcode project: everything is `swiftc` + shell scripts
+- **No Xcode required:** no `.xcodeproj`, no `xcodebuild`; everything is `swiftc` + shell scripts
 
 ## Build, install, verify
 
 ```sh
 ./build.sh            # signed build/Apoché.app + embedded signed FinderSync.appex
 ./install.sh          # build, install to /Applications, register the extension
-./scripts/smoke.sh    # build + signature + CLI hooks + launch + screenshot
+./scripts/smoke.sh    # build + signature + CLI hooks + launch + screenshots
 ```
 
 `./build.sh` creates the repo-local signing identity on first run via
 `scripts/setup-signing.sh` (self-signed "Apoche Local Signing" in
-`signing/Apoche.keychain-db`). That identity is what keeps macOS permission
-grants stable across rebuilds: ad-hoc signatures change on every build and TCC
-would see a different app each time.
+`signing/Apoche.keychain-db`). That identity keeps macOS permission grants
+stable across rebuilds; ad-hoc signatures change on every build and TCC would
+see a different app each time.
 
-Alt Right data is copied (never moved, never overwritten) by the app on first
-launch, and can be re-run by hand with:
+## Shortcuts
 
-```sh
-./scripts/migrate.sh
-```
+| Key | Action |
+| --- | --- |
+| `⌘⌥A` | open / close the HUD (global) |
+| `A` `B` `P` `C` | Archicad · Bookmarks · Path History · Copy History |
+| `↑` `↓` / `j` `k` | move selection |
+| `↩` | open / switch / commit |
+| `1`–`9` | pick row n and commit |
+| `esc` | cancel editor, end delete mode, clear search, then close |
+| `r` | reload the current face |
+| `S` | save the current selection as a bookmark |
+| `⌥⌘C` | Copy Path (Finder) |
+| `⇧⌥⌘G` | Paste Path (Finder) |
+| `⌃⌘M` | Merge All Windows (Finder) |
 
-## HUD
+**Single-letter rule:** `A B P C S` act as commands only while the search
+field is empty; with text in it they type normally. `⌥A ⌥B ⌥P ⌥C ⌥S` always
+act as commands. The footer tooltips say the same.
 
-One `NSPanel` hosts every face: header (43 pt), one hairline, content, two
-33 pt footer rows. The Archicad face is 480 pt wide and grows by 56 pt per
-instance; the other faces are 600 × 590. `↑↓`/`jk` move, `↩` switches, `1–9`
-pick directly, `esc` closes, `r` reloads, and `A B P C` switch modes while no
-search field has focus (`⌥A ⌥B ⌥P ⌥C` always do). The panel closes on `esc`,
-`⌘⌥A`, a click outside, or when another app comes forward, and restores the
-previous app's focus.
+The three Finder commands are configurable in Settings; `⌘⌥A` is the HUD
+hot key. No other global hot keys are registered.
+
+## Permissions
+
+A fresh bundle id means a fresh TCC identity, so everything is granted once to
+the installed app. The first-launch window and Settings show live status and
+deep-link to the exact System Settings panes:
+
+| Permission | Why | Required |
+| --- | --- | --- |
+| Accessibility | `⌘⌥A`, Archicad window titles, Finder selection and Finder commands | yes |
+| Screen Recording | Project names for Archicad instances on other Spaces | optional |
+| Automation → Finder | Reads the Finder selection so Add Bookmark can prefill it | yes for those commands |
+| Launch at Login | Start Apoché at login (`SMAppService`) | optional |
+
+Accessibility is the only gate for the onboarding window's Continue button.
+Onboarding is reachable later from the menu-bar menu (Permissions…) and from
+Settings.
+
+## Migration
+
+On first launch Apoché copies (never moves, never overwrites) Alt Right's
+`bookmarks.json`, `history.json` and `copy-history.json` from
+`~/Library/Application Support/Alt Right/` into
+`~/Library/Application Support/Apoché/`, imports `quickPanelMode` and
+`lastPickedPath` from the old defaults domain, and logs every decision to
+`migration-log.txt` in the data directory. `apoche.migrated` is set only when
+no copy failed, so a partial migration retries. The source folder is left
+untouched for rollback. The same copy can be re-run by hand with
+`./scripts/migrate.sh`.
 
 ## Test hooks
 
 ```sh
-build/Apoché.app/Contents/MacOS/Apoche --version       # Apoché 0.1.0 (1)
-build/Apoché.app/Contents/MacOS/Apoche --selftest      # bundle, signature, appex, data, HUD, hotkey
-build/Apoché.app/Contents/MacOS/Apoche --list          # running Archicad instances
+build/Apoché.app/Contents/MacOS/Apoche --version        # Apoché 0.1.0 (1)
+build/Apoché.app/Contents/MacOS/Apoche --selftest       # bundle, signature, appex, data, HUD,
+                                                        # hotkey, onboarding/permissions, migration
+build/Apoché.app/Contents/MacOS/Apoche --list           # running Archicad instances
 build/Apoché.app/Contents/MacOS/Apoche --show archicad --demo-rows 3
 build/Apoché.app/Contents/MacOS/Apoche --show bookmarks --query err
 build/Apoché.app/Contents/MacOS/Apoche --show paths --press down,down,s
-build/Apoché.app/Contents/MacOS/Apoche --no-onboarding   # with --show/open: skip the first-launch window
+build/Apoché.app/Contents/MacOS/Apoche --menu-selftest  # Finder context-menu items
+build/Apoché.app/Contents/MacOS/Apoche --no-onboarding  # with --show/open: skip first-run window
 build/Apoché.app/Contents/MacOS/Apoche --quit
 ```
+
+`--query <text>` and `--press <tokens>` are QA hooks for scripted layout and
+key-policy checks (`a b p c s esc return up down`, `opt-b`) on machines where
+synthetic OS keyboard events are not permitted. They drive the same models and
+key handler the app uses.
 
 `--reset-onboarding` clears `apoche.onboarded` so the next launch shows the
 first-run window again (QA only; combine with `--selftest` to check the pending
 state in the same run). It is the only hook that writes user defaults.
-
-`--query <text>` and `--press <tokens>` are QA hooks for scripted layout and
-key-policy checks (`a b p c s esc return up down`, `opt-b` …) on machines where
-synthetic OS keyboard events are not permitted. They drive the same models and
-key handler the app uses.
 
 `--demo-rows` renders synthetic instances for layout QA on machines without
 Archicad; the usual `--show <mode>` keeps the app running with the HUD open.
@@ -84,24 +118,16 @@ Archicad; the usual `--show <mode>` keeps the app running with the HUD open.
 returns to the Bookmarks list with the new row selected and the search field
 focused. Escape steps back one level (editor → delete mode → filter → panel).
 
-A one-time migration on first launch copies Alt Right's data files into
-`~/Library/Application Support/Apoché/`, imports `quickPanelMode` and
-`lastPickedPath`, and logs the result to `migration-log.txt` there.
+## Settings
 
-## Permissions
+`Settings…` in the menu-bar menu and the HUD gear open the same window:
 
-A new bundle id (`com.pavel.apoche`) means a new TCC identity, so everything is
-granted once, to Apoché:
-
-| Permission | Why | Required |
-| --- | --- | --- |
-| Accessibility | `⌘⌥A` hotkey, Archicad window titles, Finder selection | yes |
-| Screen Recording | Project names for Archicad instances on other Spaces | optional |
-| Automation → Finder | Go to Folder / Connect to Server via Finder | yes for those commands |
-| Login at Login | Start automatically at login (`SMAppService`) | optional |
-
-The launch onboarding window deep-links to the exact System Settings panes and
-shows live status. Accessibility is the only gate for "Continue".
+- **Finder Shortcuts** — record `⌥⌘C`, `⇧⌥⌘G` and `⌃⌘M`, with conflict
+  detection and Restore Defaults.
+- **HUD** — restore-last-face, Archicad RAM refresh interval and Launch at
+  Login.
+- **Permissions** — the same live rows as onboarding.
+- **About** — app icon, `Apoché 0.1.0 (1)`, bundle id and the data folder.
 
 ## Layout
 
