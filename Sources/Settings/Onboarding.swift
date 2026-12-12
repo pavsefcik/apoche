@@ -107,7 +107,7 @@ struct PermissionRows: View {
                     : "exclamationmark.triangle.fill",
                 iconColor: model.scope.isLimited ? .orange : (model.accessibility ? .green : .orange),
                 actionTitle: "Open Settings",
-                action: Permissions.openAccessibilitySettings
+                action: { Permissions.openAccessibilitySettings(scopeLimited: model.scope.isLimited) }
             )
             divider
             PermissionStatusRow(

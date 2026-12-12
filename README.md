@@ -68,7 +68,9 @@ Onboarding is reachable later from the menu-bar menu (Permissions…) and from
 Settings.
 
 One binary serves every version: the pane is renamed at runtime by
-`PermissionCatalog`, because the TCC service and the AX APIs never changed. If
+`PermissionCatalog`, because the TCC service and the AX APIs never changed. The
+same `?Privacy_Accessibility` deep link works on 26 and on 27.3 (measured); on
+27.3 the scoped "Apps…" sub-pane is `?Privacy_AccessibilityApps`. If
 macOS granted that permission to only some apps (a macOS 27.3 "Apps…" choice),
 the row reads **Limited** and names the apps that are out of reach, instead of
 claiming a grant that Finder or Archicad will refuse.

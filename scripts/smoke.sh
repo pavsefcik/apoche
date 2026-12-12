@@ -92,11 +92,29 @@ if [ "$VERSION" = "Apoché 0.1.0 (1)" ]; then pass "--version"; else fail "--ver
 
 echo
 echo "===== --selftest"
-SELFTEST_OUT="$("$BINARY" --selftest 2>&1)"
-SELFTEST_STATUS=$?
+# Through LaunchServices, not as a child of this shell: TCC attributes a grant
+# to the responsible process, so a terminal-spawned run reports the terminal's
+# permissions instead of the app's (the same binary read "accessibility not
+# granted" from a shell and "granted" through `open`). `open` returns before the
+# work is done, hence the wait for the closing line.
+SELFTEST_LOG="$(mktemp /tmp/apoche-selftest.XXXXXX)"
+"$BINARY" --quit >/dev/null 2>&1
+sleep 0.3
+open -n --stdout "$SELFTEST_LOG" --stderr "$SELFTEST_LOG" -a "$APP" --args --selftest
+for _ in $(seq 1 300); do
+  grep -q "selftest finished" "$SELFTEST_LOG" 2>/dev/null && break
+  sleep 0.3
+done
+SELFTEST_OUT="$(cat "$SELFTEST_LOG" 2>/dev/null)"
+rm -f "$SELFTEST_LOG"
 echo "$SELFTEST_OUT"
-if [ "$SELFTEST_STATUS" -eq 0 ]; then pass "--selftest"; else fail "--selftest"; fi
-for name in "onboarding" "accessibility" "screen recording" "automation finder" "login item" "onboarding window" \
+if printf '%s\n' "$SELFTEST_OUT" | grep -q "selftest finished (failures: 0)"; then
+  pass "--selftest"
+else
+  fail "--selftest"
+fi
+for name in "onboarding" "accessibility" "pane vocabulary" "pane in use" "accessibility scope" \
+            "screen recording" "automation mapping" "automation finder" "login item" "onboarding window" \
             "settings window" "migration missing source" "migration corrupt source" "migration copy failure"; do
   if printf '%s\n' "$SELFTEST_OUT" | grep -q "^ok  $name "; then
     pass "selftest: $name"

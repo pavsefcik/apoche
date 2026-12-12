@@ -263,9 +263,17 @@ apps: trust is true while AX reads on the unpicked apps fail with `.apiDisabled`
 `AccessibilityScope.probe()` therefore tests Finder and Archicad directly and the row shows
 **Limited** ("out of reach: Finder") instead of claiming a full grant.
 
-The 27.3 override pane anchor is **not confirmed** yet; `PermissionCatalog` opens
-Privacy & Security itself there rather than a link that lands nowhere. Record the real
-anchor in this file once measured.
+**Measured on 27.3:** `x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility`
+still lands directly on the renamed *System & App Protection Override* list, so one deep link
+serves 26 and 27 alike. 27.3 adds `?Privacy_AccessibilityApps` for the scoped "Apps…" sub-pane
+(`PermissionCatalog.accessibilityAppsSettingsURL`); the Limited row opens that one.
+
+**Launch context decides what TCC reports.** Grants are attributed to the *responsible*
+process, so the same binary read `accessibility not granted` when spawned by a terminal and
+`granted` when launched through LaunchServices. `scripts/smoke.sh` therefore runs `--selftest`
+through `open -n --stdout` and waits for the closing `selftest finished (failures: N)` line;
+`--selftest` prints its parent so a surprising value can be interpreted correctly. Never trust
+a permission line from a shell-spawned run.
 
 ---
 
@@ -278,7 +286,7 @@ anchor in this file once measured.
 | `--show <mode>` | implemented from M1 on. launch, open the HUD in `archicad\|bookmarks\|paths\|copies`, keep running |
 | `--demo-rows <n>` | with `--show archicad`: render `n` synthetic instances (layout QA only) |
 | `--menu-selftest` | print every Finder context-menu item the extension contributes |
-| `--selftest` | print `ok`/`FAIL` per check (bundle, signature, appex present, data dir, hotkey registered, onboarding flag, AX trust, permission-pane vocabulary per OS version, accessibility scope, Screen Recording preflight, Automation → Finder state mapping, Login Item, migration fixtures), exit non-zero on failure. Never prompts for a permission. |
+| `--selftest` | must be run via LaunchServices for truthful permission values (see §10). print `ok`/`FAIL` per check (bundle, signature, appex present, data dir, hotkey registered, onboarding flag, AX trust, permission-pane vocabulary per OS version, accessibility scope, Screen Recording preflight, Automation → Finder state mapping, Login Item, migration fixtures), exit non-zero on failure. Never prompts for a permission. |
 | `--reset-onboarding` | QA hook: clear `apoche.onboarded` so the next launch shows the first-run window; combine with `--selftest` to check the pending state |
 | `--no-onboarding` | keep the first-run window out of `--show` / scripted launches |
 | `--quit` | terminate a running instance |

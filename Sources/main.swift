@@ -160,6 +160,16 @@ func runSelfTest() -> Bool {
     let combo = Settings.shared.launcher
     check("hotkey", GlobalHotKey.isAvailable(combo), combo.display)
 
+    // TCC attributes a grant to the *responsible* process, so a selftest
+    // spawned by a terminal reports the terminal's permissions, not the app's:
+    // the same binary read "not granted" from a shell and "granted" through
+    // LaunchServices. scripts/smoke.sh therefore runs this through `open -n`,
+    // and the context is printed so a surprising value can be read correctly.
+    let parentPID = getppid()
+    let parentName = NSRunningApplication(processIdentifier: parentPID)?.localizedName
+        ?? "pid \(parentPID)"
+    print("· launch context: parent \(parentName) (pid \(parentPID)); permission values are TCC's answer for this process")
+
     // First-run state and permission telemetry. A clean machine has none of
     // these grants, so they report live status instead of demanding a grant.
     check("onboarding", true,
@@ -318,6 +328,9 @@ func runSelfTest() -> Bool {
     let frontmostAfter = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
     print("· frontmost after: \(frontmostAfter)")
 
+    // Terminal line: scripts/smoke.sh waits for it, because `open -n` returns
+    // long before the app has finished its checks.
+    print("· selftest finished (failures: \(failures))")
     return failures == 0
 }
 

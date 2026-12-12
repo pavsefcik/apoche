@@ -53,22 +53,17 @@ enum PermissionCatalog {
         }
     }
 
-    /// 27.3 replaced the one-switch Accessibility list with an override list plus
-    /// a per-app consent sheet, and its pane anchor is not `Privacy_Accessibility`.
-    /// Until the exact anchor is confirmed on the machine, open Privacy & Security
-    /// itself rather than a link that lands nowhere.
-    static func accessibilitySettingsURL(forMajor major: Int, minor: Int) -> URL? {
-        switch pane(forMajor: major, minor: minor) {
-        case .protectionOverride:
-            return URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension")
-        case .accessibility, .deviceAccess:
-            return URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-        }
-    }
+    /// Verified on 27.3: `?Privacy_Accessibility` still lands on the renamed
+    /// *System & App Protection Override* list, so no version-specific link is
+    /// needed. 27.3 adds `Privacy_AccessibilityApps` for the scoped "Apps…"
+    /// sub-pane, which is where a limited grant is corrected.
+    static let accessibilitySettingsURL = URL(
+        string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility"
+    )
 
-    static var accessibilitySettingsURL: URL? {
-        accessibilitySettingsURL(forMajor: runningVersion.major, minor: runningVersion.minor)
-    }
+    static let accessibilityAppsSettingsURL = URL(
+        string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AccessibilityApps"
+    )
 }
 
 // MARK: - Permissions
@@ -102,8 +97,11 @@ enum Permissions {
         string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension"
     )
 
-    static func openAccessibilitySettings() {
-        if let url = accessibilitySettingsURL {
+    static func openAccessibilitySettings(scopeLimited: Bool = false) {
+        let url = scopeLimited
+            ? PermissionCatalog.accessibilityAppsSettingsURL
+            : PermissionCatalog.accessibilitySettingsURL
+        if let url {
             NSWorkspace.shared.open(url)
         }
     }
