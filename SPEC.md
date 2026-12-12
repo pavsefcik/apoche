@@ -97,7 +97,9 @@ SwiftUI root over `VisualEffect(material: .hudWindow, blending: .behindWindow)`,
 `strokeBorder(Color.white.opacity(0.12), lineWidth: 1)`.
 
 Dimensions: Archicad face **480 × (43 + 8 + 56·n + 8 + 66)**, all other faces **600 × (43 + 1 + 480 + 66)**.
-Panel re-centres on the screen under the pointer. The size is applied in one step and
+Panel re-centres on the screen under the pointer. **Width is 640 for every face** (and the position is computed from the size actually applied, never from a
+preference the content might override) — the
+footer's minimum is what decides it, and a varying width made the window jump and centre wrong. The size is applied in one step and
 **never animated**: interpolating the window while the SwiftUI tree re-lays out was read as the
 layout jumping on every face switch. `show()` sizes the panel before it is ordered in.
 

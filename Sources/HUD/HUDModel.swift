@@ -96,7 +96,11 @@ final class HUDModel: ObservableObject {
 
     // MARK: Dimensions
 
-    var panelWidth: CGFloat { mode == .archicad && !isEditorOpen ? 480 : 600 }
+    /// One width for every face. The footer's three rows are what set the
+    /// minimum (five keycap items in the middle row), so a 480 pt Archicad face
+    /// or a 600 pt list face was always grown to 640 by the content anyway —
+    /// which made the window jump in width *and* centre itself wrong.
+    var panelWidth: CGFloat { 640 }
 
     var archicadRows: Int { max(instances.count, 1) }
 

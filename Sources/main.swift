@@ -94,6 +94,19 @@ func runMenuSelfTest() -> Bool {
 func runSelfTest() -> Bool {
     var failures = 0
 
+    /// Key status can lag the first show of a fresh process; sample it a few
+    /// times instead of failing on a single early read.
+    @MainActor
+    func focusLater(_ attempts: Int = 4) -> HUDController.FocusReport? {
+        var report: HUDController.FocusReport?
+        for _ in 0..<attempts {
+            report = hud.focusReport()
+            if report?.isKeyWindow == true { return report }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        }
+        return report
+    }
+
     func check(_ name: String, _ passed: Bool, _ detail: String) {
         print("\(passed ? "ok" : "FAIL")  \(name) \(detail)")
         if !passed { failures += 1 }
@@ -314,10 +327,17 @@ func runSelfTest() -> Bool {
     // mode (the list has the keys), and the space leader arms the search field.
     let frontmostBefore = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
     print("· frontmost before: \(frontmostBefore)")
-    for mode in [HUDModel.Mode.bookmarks, .paths, .copies] {
+    for mode in [HUDModel.Mode.archicad, .bookmarks, .paths, .copies] {
         hud.show(mode: mode)
         RunLoop.main.run(until: Date().addingTimeInterval(1.1))
-        if let report = hud.focusReport() {
+        if let geometry = hud.geometryReport() {
+            let dx = geometry.panel.midX - geometry.visible.midX
+            let dy = geometry.panel.midY - geometry.visible.midY
+            check("centred \(mode.rawValue)", abs(dx) < 1 && abs(dy) < 1,
+                  "\(Int(geometry.panel.width))x\(Int(geometry.panel.height)) at \(Int(geometry.panel.minX)),\(Int(geometry.panel.minY)) offset \(Int(dx)),\(Int(dy)) · visible \(Int(geometry.visible.width))x\(Int(geometry.visible.height)) pointer \(Int(geometry.pointer.x)),\(Int(geometry.pointer.y))")
+        }
+
+        if let report = focusLater() {
             check("focus \(mode.rawValue)",
                   report.isKeyWindow && !report.firstResponder.contains("Text"),
                   "command mode: key=\(report.isKeyWindow) responder=\(report.firstResponder)")
@@ -326,6 +346,12 @@ func runSelfTest() -> Bool {
         }
 
         // The space leader: typing is armed by space, and the space is typed.
+        // The Archicad face has no filter, so there is nothing to arm there.
+        guard mode != .archicad else {
+            hud.hide(restoringFocus: true)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            continue
+        }
         hud.applySearchQuery("")
         hud.performTestKeys(["space"])
         RunLoop.main.run(until: Date().addingTimeInterval(0.9))

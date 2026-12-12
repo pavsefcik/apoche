@@ -232,8 +232,18 @@ final class HUDController: NSObject {
 
     // MARK: Panel
 
+    /// The size the panel is asked for: the model's preference, but never
+    /// smaller than the SwiftUI tree's fitting size — AppKit would grow the
+    /// window to fit and leave the frame off-centre.
     private var targetSize: NSSize {
-        NSSize(width: model.panelWidth, height: model.panelHeight)
+        var size = NSSize(width: model.panelWidth, height: model.panelHeight)
+        if let hosting = panel?.contentView {
+            hosting.layoutSubtreeIfNeeded()
+            let fitting = hosting.fittingSize
+            size.width = max(size.width, ceil(fitting.width))
+            size.height = max(size.height, ceil(fitting.height))
+        }
+        return size
     }
 
     private func ensurePanel() -> HUDPanel {
@@ -286,6 +296,25 @@ final class HUDController: NSObject {
             firstResponder: responder,
             canBecomeKey: panel.canBecomeKey,
             acceptsFirstResponder: panel.acceptsFirstResponder
+        )
+    }
+
+    /// Self-test hook: where the panel ended up versus the screen it is on.
+    struct GeometryReport {
+        let panel: NSRect
+        let screen: NSRect
+        let visible: NSRect
+        let pointer: NSPoint
+    }
+
+    func geometryReport() -> GeometryReport? {
+        guard let panel else { return nil }
+        let screen = panel.screen ?? screenUnderPointer() ?? NSScreen.main
+        return GeometryReport(
+            panel: panel.frame,
+            screen: screen?.frame ?? .zero,
+            visible: screen?.visibleFrame ?? .zero,
+            pointer: NSEvent.mouseLocation
         )
     }
 
