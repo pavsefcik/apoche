@@ -15,7 +15,7 @@ struct SettingsView: View {
 
     @State private var restoreLastFace = HUDSettings.restoreLastFace
     @State private var refreshInterval = HUDSettings.memoryRefreshInterval
-    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var launchAtLogin = SettingsView.loginItemIsOn
     @State private var loginItemError: String?
 
     var body: some View {
@@ -92,6 +92,12 @@ struct SettingsView: View {
                                 updateLoginItem(enabled: enabled)
                             }
                     }
+                    if SMAppService.mainApp.status == .requiresApproval {
+                        Text("Allowed in System Settings, but macOS still wants you to confirm it in Login Items & Extensions.")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if let loginItemError {
                         Text(loginItemError)
                             .font(.system(size: 10.5))
@@ -106,7 +112,12 @@ struct SettingsView: View {
                     .tracking(0.8)
                     .foregroundStyle(.secondary)
                 PermissionRows(model: permissions)
-                HStack {
+                HStack(spacing: 10) {
+                    Button("Finder Extensions…") {
+                        Permissions.openExtensionsSettings()
+                    }
+                    .controlSize(.small)
+                    .help("Enable Apoché's Finder extension in Login Items & Extensions")
                     Spacer()
                     Button("Show Onboarding…", action: onShowOnboarding)
                         .controlSize(.small)
@@ -164,9 +175,18 @@ struct SettingsView: View {
 
     private func refresh() {
         permissions.refresh()
-        launchAtLogin = SMAppService.mainApp.status == .enabled
+        launchAtLogin = Self.loginItemIsOn
         restoreLastFace = HUDSettings.restoreLastFace
         refreshInterval = HUDSettings.memoryRefreshInterval
+    }
+
+    /// A registered item that macOS still wants approved is on, not off —
+    /// showing Off there made the toggle throw "already registered".
+    private static var loginItemIsOn: Bool {
+        switch SMAppService.mainApp.status {
+        case .enabled, .requiresApproval: return true
+        default: return false
+        }
     }
 
     private func updateLoginItem(enabled: Bool) {
@@ -179,7 +199,7 @@ struct SettingsView: View {
             loginItemError = nil
         } catch {
             loginItemError = "Could not update Login Items: \(error.localizedDescription)"
-            launchAtLogin = SMAppService.mainApp.status == .enabled
+            launchAtLogin = Self.loginItemIsOn
         }
     }
 }

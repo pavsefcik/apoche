@@ -5,6 +5,10 @@ import Carbon.HIToolbox
 /// system-wide shortcuts without accessibility permissions and without
 /// swallowing the key from other apps when we are not interested.
 final class GlobalHotKey {
+    /// False when Carbon refused the combination (usually because another app
+    /// already owns it). Callers surface that instead of silently keeping a
+    /// shortcut that does nothing.
+    private(set) var isRegistered = false
     private static var nextID: UInt32 = 1
 
     private var hotKeyRef: EventHotKeyRef?
@@ -40,6 +44,9 @@ final class GlobalHotKey {
                                          GetApplicationEventTarget(), 0, &ref)
         if status == noErr {
             hotKeyRef = ref
+            isRegistered = true
+        } else {
+            isRegistered = false
         }
     }
 
@@ -48,6 +55,7 @@ final class GlobalHotKey {
             UnregisterEventHotKey(ref)
             hotKeyRef = nil
         }
+        isRegistered = false
     }
 
     /// Self-test hook: can a global hot key with this combination be registered

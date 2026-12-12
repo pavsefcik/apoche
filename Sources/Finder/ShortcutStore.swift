@@ -24,6 +24,15 @@ final class ShortcutStore: ObservableObject {
     /// else.
     @discardableResult
     func set(_ shortcut: Shortcut, for action: ShortcutAction) -> Bool {
+        // The HUD launcher is registered outside this store; a recorder must not
+        // hand out a combination that would then lose the registration race.
+        let launcher = Settings.shared.launcher
+        if shortcut.keyCode == launcher.keyCode,
+           shortcut.modifiers == launcher.carbonModifiers {
+            conflict = "The HUD shortcut \(launcher.display) already uses that combination."
+            return false
+        }
+
         if let owner = settings.action(using: shortcut), owner != action {
             conflict = "\(owner.title) already uses that shortcut."
             return false
@@ -65,6 +74,14 @@ final class ShortcutStore: ObservableObject {
         hotKeys.append(GlobalHotKey(combo: combo(settings.mergeWindows)) {
             Task { @MainActor in FinderActuator.perform(.mergeWindows) }
         })
+
+        // Carbon fails quietly when another app already owns a combination;
+        // say so instead of leaving a shortcut that does nothing.
+        if hotKeys.contains(where: { !$0.isRegistered }) {
+            conflict = "One of these shortcuts is already used by another app."
+        } else if conflict == "One of these shortcuts is already used by another app." {
+            conflict = nil
+        }
     }
 
     private func combo(_ shortcut: Shortcut) -> KeyCombo {

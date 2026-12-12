@@ -2,9 +2,9 @@ import AppKit
 import Carbon.HIToolbox
 import Foundation
 
-/// The Finder commands whose shortcuts stay after the merge. `⌥⌘C` (Copy Path)
-/// is also the fixed key equivalent in Finder's menu; Paste Path and Merge All
-/// Windows are configurable.
+/// The Finder commands whose shortcuts stay after the merge. All three are
+/// user-recordable here; `⌥⌘C` already means Copy as Pathname in Finder, so
+/// that is the default, not a hardcoded one.
 enum ShortcutAction: String, CaseIterable, Codable, Hashable {
     case copyPath
     case pastePath
@@ -139,15 +139,7 @@ enum ShortcutConfig {
     static let requestNotification = "com.pavel.apoche.shortcutsRequest"
 
     static func appURL() -> URL {
-        let base = FileManager.default.urls(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask
-        ).first ?? FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support", isDirectory: true)
-
-        return base
-            .appendingPathComponent("Apoché", isDirectory: true)
-            .appendingPathComponent("shortcuts.json", isDirectory: false)
+        AppPaths.file("shortcuts.json")
     }
 
     static func load() -> ShortcutSettings {

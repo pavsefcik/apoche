@@ -200,8 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Logging
 
     nonisolated static func dataDirectoryURL() -> URL {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return support.appendingPathComponent("Apoché", isDirectory: true)
+        AppPaths.supportDirectory
     }
 
     static func log(_ message: String) {

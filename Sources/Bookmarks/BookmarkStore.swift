@@ -16,15 +16,7 @@ final class BookmarkStore: ObservableObject {
     }
 
     nonisolated static var defaultFileURL: URL {
-        let base = FileManager.default.urls(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask
-        ).first ?? FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support", isDirectory: true)
-
-        return base
-            .appendingPathComponent("Apoché", isDirectory: true)
-            .appendingPathComponent("bookmarks.json", isDirectory: false)
+        AppPaths.file("bookmarks.json")
     }
 
     var dataFolderURL: URL {

@@ -23,15 +23,7 @@ final class HistoryStore: ObservableObject {
     }
 
     nonisolated static var defaultFileURL: URL {
-        let base = FileManager.default.urls(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask
-        ).first ?? FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support", isDirectory: true)
-
-        return base
-            .appendingPathComponent("Apoché", isDirectory: true)
-            .appendingPathComponent("history.json", isDirectory: false)
+        AppPaths.file("history.json")
     }
 
     func load() {

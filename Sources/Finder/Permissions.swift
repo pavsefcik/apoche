@@ -38,6 +38,8 @@ enum Permissions {
         }
     }
 
+    /// Where the Finder extension is switched on (macOS 13+ moved it out of
+    /// Extensions into Login Items & Extensions).
     static func openExtensionsSettings() {
         if let url = extensionsSettingsURL {
             NSWorkspace.shared.open(url)
@@ -91,7 +93,4 @@ enum FinderAutomationPermission {
         return "Unknown (\(result))"
     }
 
-    static var isGranted: Bool {
-        status == "Granted"
-    }
 }

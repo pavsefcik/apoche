@@ -44,6 +44,7 @@ swiftc -O -swift-version 5 -target "$TARGET" \
   Sources/Finder/NewFileType.swift \
   Sources/Finder/ShortcutConfig.swift \
   Sources/Shared/FinderMenu.swift \
+  Sources/Shared/AppPaths.swift \
   -o "$APPEX/Contents/MacOS/FinderSync"
 
 echo "==> Assembling bundle"

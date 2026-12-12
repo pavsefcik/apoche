@@ -44,8 +44,7 @@ func argumentValue(_ flag: String, in arguments: [String]) -> String? {
 }
 
 func dataDirectory() -> URL {
-    let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-    return support.appendingPathComponent("Apoché", isDirectory: true)
+    AppPaths.supportDirectory
 }
 
 func quitRunningCopies() {
@@ -183,6 +182,15 @@ func runSelfTest() -> Bool {
     let shortcuts = ShortcutConfig.load()
     check("finder shortcuts", shortcuts == .standard,
           "\(shortcuts.copyPath.display) \(shortcuts.pastePath.display) \(shortcuts.mergeWindows.display)")
+
+    // A recorder must not hand out the HUD launcher's combination: the loser of
+    // that registration race is a shortcut that silently does nothing.
+    let clash = Shortcut(keyCode: combo.keyCode, modifiers: combo.carbonModifiers, key: "A")
+    let store = ShortcutStore.shared
+    store.start()
+    check("shortcut conflict", store.set(clash, for: .mergeWindows) == false,
+          store.conflict ?? "launcher combination rejected")
+    store.reset()
 
     // Migration hardening, against throwaway fixtures so the owner's real
     // Alt Right and Apoché folders are never touched.
