@@ -166,8 +166,36 @@ func runSelfTest() -> Bool {
           OnboardingState.isComplete ? "complete (\(OnboardingState.key))" : "pending (first launch)")
     check("accessibility", true,
           Permissions.hasAccessibility ? "granted" : "not granted (required)")
+    // macOS renamed this pane twice without changing one API; the title must
+    // follow the running OS, and the mapping must be provable without a second
+    // build for each version.
+    check("pane vocabulary",
+          PermissionCatalog.accessibilityTitle(forMajor: 26, minor: 6) == "Accessibility"
+            && PermissionCatalog.accessibilityTitle(forMajor: 27, minor: 2) == "Device Control & Data Access"
+            && PermissionCatalog.accessibilityTitle(forMajor: 27, minor: 3) == "System & App Protection Override",
+          "26.x Accessibility · 27.0–27.2 Device Control & Data Access · 27.3+ Override")
+    check("pane in use",
+          PermissionCatalog.accessibilityTitle
+            == PermissionCatalog.accessibilityTitle(
+                forMajor: PermissionCatalog.runningVersion.major,
+                minor: PermissionCatalog.runningVersion.minor
+            ),
+          PermissionCatalog.accessibilityTitle)
+    let scope = AccessibilityScope.probe()
+    check("accessibility scope", true,
+          scope.isLimited
+            ? "limited: \(scope.blockedApps.joined(separator: ", " )) unreachable"
+            : "unscoped (trusted=\(scope.trusted))")
     check("screen recording", true,
           Archicad.screenRecordingGranted ? "granted" : "not granted (optional)")
+    // Never prompt here: a `--selftest` run must not spend the one-shot consent
+    // sheet. The mapping is checked against fixture OSStatus values instead.
+    check("automation mapping",
+          FinderAutomationPermission.state(from: noErr) == .granted
+            && FinderAutomationPermission.state(from: OSStatus(errAEEventNotPermitted)) == .denied
+            && FinderAutomationPermission.state(from: OSStatus(errAEEventWouldRequireUserConsent)) == .notAsked
+            && FinderAutomationPermission.state(from: OSStatus(procNotFound)) == .finderNotRunning,
+          "noErr · -1743 denied · -1744 not asked · procNotFound")
     check("automation finder", true, FinderAutomationPermission.status)
     let onboardingModel = OnboardingModel()
     onboardingModel.refresh()

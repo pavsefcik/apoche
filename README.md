@@ -58,14 +58,26 @@ deep-link to the exact System Settings panes:
 
 | Permission | Why | Required |
 | --- | --- | --- |
-| Accessibility | `⌘⌥A`, Archicad window titles, Finder selection and Finder commands | yes |
+| Accessibility (26) · Device Control & Data Access (27.0–27.2) · System & App Protection Override (27.3+) | `⌘⌥A`, Archicad window titles, Finder selection and Finder commands | yes |
 | Screen Recording | Project names for Archicad instances on other Spaces | optional |
-| Automation → Finder | Reads the Finder selection so Add Bookmark can prefill it | yes for those commands |
+| Automation → Finder | Reads the Finder selection so Add Bookmark can prefill it | optional; the row's **Connect Finder** button asks macOS for it |
 | Launch at Login | Start Apoché at login (`SMAppService`) | optional |
 
 Accessibility is the only gate for the onboarding window's Continue button.
 Onboarding is reachable later from the menu-bar menu (Permissions…) and from
 Settings.
+
+One binary serves every version: the pane is renamed at runtime by
+`PermissionCatalog`, because the TCC service and the AX APIs never changed. If
+macOS granted that permission to only some apps (a macOS 27.3 "Apps…" choice),
+the row reads **Limited** and names the apps that are out of reach, instead of
+claiming a grant that Finder or Archicad will refuse.
+
+Automation → Finder is the only permission whose System Settings entry does not
+exist until the app asks — macOS creates it when the consent sheet is answered,
+and a denial is final until `tccutil reset AppleEvents com.pavel.apoche`. Hence
+the **Connect Finder** button, and hence no prompt on a timer or from
+`--selftest`.
 
 ## Migration
 

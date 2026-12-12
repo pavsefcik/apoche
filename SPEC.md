@@ -244,11 +244,28 @@ defaults domain, then set `apoche.migrated = true`. Alt Right's folder stays unt
 
 ## 10. Permissions / onboarding
 
-New bundle id + signature means fresh TCC. First launch shows one onboarding window listing:
+New bundle id + signature means fresh TCC. First launch shows one onboarding window listing
 Accessibility (required: hotkey, AX titles, Finder selection), Screen Recording (optional:
 project names on other Spaces), Automation → Finder, Launch at Login. Deep links to the exact
 System Settings panes, live status ticks, "Continue" enabled once Accessibility is granted.
 Reachable later from the menu-bar menu (Permissions…) and Settings.
+
+The same rows are rendered by onboarding and Settings (`PermissionRows`), so the two windows
+cannot drift. Two rules that are not obvious and must not be "simplified" away:
+
+| Rule | Why |
+| --- | --- |
+| The Accessibility row has a **runtime vocabulary table** (`PermissionCatalog`), not a build variant | macOS 26 calls the pane *Accessibility*, 27.0–27.2 *Device Control and Data Access*, 27.3+ *System & App Protection Override*; TCC service and every AX API are identical. One binary, version-resolved strings and deep links. |
+| Only the row's button may pass `askUserIfNeeded: true` | The consent sheet is one-shot per (app, target) pair; a status tick would spend it, and a denial never asks again. `--selftest` is forbidden from prompting and asserts the `OSStatus` → state mapping instead. |
+
+`AXIsProcessTrusted()` is one bit, but 27.3 can grant the override to a chosen subset of
+apps: trust is true while AX reads on the unpicked apps fail with `.apiDisabled`.
+`AccessibilityScope.probe()` therefore tests Finder and Archicad directly and the row shows
+**Limited** ("out of reach: Finder") instead of claiming a full grant.
+
+The 27.3 override pane anchor is **not confirmed** yet; `PermissionCatalog` opens
+Privacy & Security itself there rather than a link that lands nowhere. Record the real
+anchor in this file once measured.
 
 ---
 
@@ -261,7 +278,7 @@ Reachable later from the menu-bar menu (Permissions…) and Settings.
 | `--show <mode>` | implemented from M1 on. launch, open the HUD in `archicad\|bookmarks\|paths\|copies`, keep running |
 | `--demo-rows <n>` | with `--show archicad`: render `n` synthetic instances (layout QA only) |
 | `--menu-selftest` | print every Finder context-menu item the extension contributes |
-| `--selftest` | print `ok`/`FAIL` per check (bundle, signature, appex present, data dir, hotkey registered, onboarding flag, AX trust, Screen Recording preflight, Automation → Finder, Login Item, migration fixtures), exit non-zero on failure |
+| `--selftest` | print `ok`/`FAIL` per check (bundle, signature, appex present, data dir, hotkey registered, onboarding flag, AX trust, permission-pane vocabulary per OS version, accessibility scope, Screen Recording preflight, Automation → Finder state mapping, Login Item, migration fixtures), exit non-zero on failure. Never prompts for a permission. |
 | `--reset-onboarding` | QA hook: clear `apoche.onboarded` so the next launch shows the first-run window; combine with `--selftest` to check the pending state |
 | `--no-onboarding` | keep the first-run window out of `--show` / scripted launches |
 | `--quit` | terminate a running instance |

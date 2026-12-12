@@ -29,12 +29,43 @@ enum OnboardingState {
 @MainActor
 final class OnboardingModel: ObservableObject {
     @Published private(set) var accessibility = Permissions.hasAccessibility
+    @Published private(set) var scope = AccessibilityScope.Probe(
+        trusted: false, finderReachable: nil, archicadReachable: nil
+    )
     @Published private(set) var screenRecording = Archicad.screenRecordingGranted
-    @Published private(set) var automation = FinderAutomationPermission.status
+    @Published private(set) var automation = FinderAutomationPermission.current
+    @Published private(set) var automationAsking = false
     @Published private(set) var loginItem = SMAppService.mainApp.status
 
     var canContinue: Bool { accessibility }
-    var automationGranted: Bool { automation == "Granted" }
+    var automationGranted: Bool { automation.isGranted }
+
+    /// macOS 27.3 can grant the override to only some apps; the row has to say
+    /// so instead of claiming a full grant that Finder might not honour.
+    var accessibilityLabel: String {
+        guard accessibility else { return "Required" }
+        return scope.isLimited ? "Limited" : "Granted"
+    }
+
+    var accessibilityWhy: String {
+        let base = PermissionCatalog.accessibilityWhy
+        let blocked = scope.blockedApps
+        guard scope.isLimited, !blocked.isEmpty else { return base }
+        return base + " Currently out of reach: " + blocked.joined(separator: " and ")
+            + ". Choose all apps in the consent sheet, or pick Apoché in the pane."
+    }
+
+    /// Asks macOS for Automation → Finder once. This is the only caller that
+    /// passes `askUserIfNeeded: true`; the refresh timer never does.
+    func requestAutomation() {
+        guard !automationAsking else { return }
+        automationAsking = true
+        Task { @MainActor in
+            let state = await FinderAutomationPermission.request()
+            automation = state
+            automationAsking = false
+        }
+    }
 
     var loginItemLabel: String {
         switch loginItem {
@@ -48,8 +79,11 @@ final class OnboardingModel: ObservableObject {
 
     func refresh() {
         accessibility = Permissions.hasAccessibility
+        scope = AccessibilityScope.probe()
         screenRecording = Archicad.screenRecordingGranted
-        automation = FinderAutomationPermission.status
+        // Never ask from a timer: the consent sheet is one-shot per target and
+        // a stray tick would spend it.
+        automation = FinderAutomationPermission.current
         loginItem = SMAppService.mainApp.status
     }
 }
@@ -64,12 +98,15 @@ struct PermissionRows: View {
     var body: some View {
         VStack(spacing: 0) {
             PermissionStatusRow(
-                title: "Accessibility",
-                why: "Required for ⌘⌥A, Archicad window titles and the Finder selection.",
-                status: model.accessibility ? "Granted" : "Required",
-                statusColor: model.accessibility ? .green : .orange,
-                icon: model.accessibility ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
-                iconColor: model.accessibility ? .green : .orange,
+                title: PermissionCatalog.accessibilityTitle,
+                why: model.accessibilityWhy,
+                status: model.accessibilityLabel,
+                statusColor: model.scope.isLimited ? .orange : (model.accessibility ? .green : .orange),
+                icon: model.accessibility
+                    ? (model.scope.isLimited ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                    : "exclamationmark.triangle.fill",
+                iconColor: model.scope.isLimited ? .orange : (model.accessibility ? .green : .orange),
+                actionTitle: "Open Settings",
                 action: Permissions.openAccessibilitySettings
             )
             divider
@@ -80,17 +117,27 @@ struct PermissionRows: View {
                 statusColor: model.screenRecording ? .green : .secondary,
                 icon: model.screenRecording ? "checkmark.circle.fill" : "circle.dashed",
                 iconColor: model.screenRecording ? .green : .secondary,
+                actionTitle: "Open Settings",
                 action: Permissions.openScreenRecordingSettings
             )
             divider
             PermissionStatusRow(
                 title: "Automation → Finder",
-                why: "Lets Apoché read the Finder selection so Add Bookmark can prefill it.",
-                status: model.automation,
+                why: "Lets Apoché read the Finder selection so Add Bookmark can prefill it. macOS asks once, and only when you use the command.",
+                status: model.automationAsking ? "Asking…" : model.automation.label,
                 statusColor: model.automationGranted ? .green : .orange,
                 icon: model.automationGranted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
                 iconColor: model.automationGranted ? .green : .orange,
-                action: Permissions.openAutomationSettings
+                actionTitle: model.automationGranted ? "Open Settings" : "Connect Finder",
+                action: {
+                    if model.automationGranted {
+                        Permissions.openAutomationSettings()
+                    } else {
+                        model.requestAutomation()
+                    }
+                },
+                actionEnabled: !model.automationAsking,
+                hint: automationHint
             )
             divider
             PermissionStatusRow(
@@ -100,6 +147,7 @@ struct PermissionRows: View {
                 statusColor: model.loginItem == .enabled ? .green : .secondary,
                 icon: model.loginItem == .enabled ? "checkmark.circle.fill" : "circle.dashed",
                 iconColor: model.loginItem == .enabled ? .green : .secondary,
+                actionTitle: "Open Settings",
                 action: Permissions.openLoginItemsSettings
             )
         }
@@ -111,6 +159,20 @@ struct PermissionRows: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
         )
+    }
+
+    /// The only row whose grant cannot be flipped in System Settings first:
+    /// macOS creates its entry when the app asks, and a denial is final until
+    /// the record is reset.
+    private var automationHint: String? {
+        switch model.automation {
+        case .denied:
+            return "macOS will not ask again. Reset with: tccutil reset AppleEvents \(Bundle.main.bundleIdentifier ?? "com.pavel.apoche")"
+        case .notAsked:
+            return "macOS has not asked yet. Connect Finder triggers the consent sheet."
+        default:
+            return nil
+        }
     }
 
     private var divider: some View {
@@ -128,7 +190,10 @@ struct PermissionStatusRow: View {
     let statusColor: Color
     let icon: String
     let iconColor: Color
+    var actionTitle: String = "Open Settings"
     let action: () -> Void
+    var actionEnabled: Bool = true
+    var hint: String? = nil
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -149,10 +214,17 @@ struct PermissionStatusRow: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if let hint {
+                    Text(hint)
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            Button("Open Settings", action: action)
+            Button(actionTitle, action: action)
                 .controlSize(.small)
                 .fixedSize()
+                .disabled(!actionEnabled)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
