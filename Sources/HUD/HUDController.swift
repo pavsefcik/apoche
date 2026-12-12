@@ -453,6 +453,11 @@ final class HUDController: NSObject {
             model.selectMode(mode, force: true)
             return true
         }
+        // ⌘1…⌘4 stay ours even when the face they name is not there (⌘1 with no
+        // Archicad): swallow the combination rather than beeping at it.
+        if command, !option, !control, isNumberRowEvent(event) {
+            return true
+        }
 
         // Space arms the field and is not typed: the leader is a key command,
         // not the first character of the filter (matching trims a space away
@@ -489,7 +494,7 @@ final class HUDController: NSObject {
         if !isSearching, !command, !control, !option {
             if let characters = event.charactersIgnoringModifiers?.lowercased(), characters.count == 1 {
                 switch characters {
-                case "a": selectMode(.archicad); return true
+                case "a" where model.archicadAvailable: selectMode(.archicad); return true
                 case "b": selectMode(.bookmarks); return true
                 case "p": selectMode(.paths); return true
                 case "c": selectMode(.copies); return true
@@ -610,6 +615,12 @@ final class HUDController: NSObject {
     }
 
     /// ⌘1–⌘4 on the number row, mapped to the face at that position.
+    private func isNumberRowEvent(_ event: NSEvent) -> Bool {
+        guard let characters = event.charactersIgnoringModifiers,
+              let digit = Int(characters) else { return false }
+        return (1...4).contains(digit)
+    }
+
     private func mode(forNumberEvent event: NSEvent) -> HUDModel.Mode? {
         guard let characters = event.charactersIgnoringModifiers,
               let digit = Int(characters), (1...4).contains(digit) else { return nil }

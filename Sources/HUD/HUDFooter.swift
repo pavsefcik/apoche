@@ -43,20 +43,27 @@ struct HUDFooter: View {
 
     private var hintRow: some View {
         HStack(spacing: 10) {
-            hint("\u{2191}\u{2193}", "Select")
-            hint("\u{21A9}", "Open")
+            hint("\u{2191}\u{2193}", "Move")
+            hint("\u{21A9}", "Select")
             hint("1\u{2013}9", "Direct")
             hint("esc", "Close")
-            // Finder's own Copy as Pathname: listed, never run from here.
-            hint("C", "Copy Path in Finder", modifiers: "\u{2325}\u{2318}")
-            Spacer(minLength: 6)
             // Reloading only means something for the instance list; the list
             // faces follow their stores live, so the key is theirs to type.
             if model.mode == .archicad {
                 hint("R", "Reload")
             }
+            Spacer(minLength: 6)
+            // The right edge belongs to Finder's own combination, always:
+            // it is the one entry here the HUD does not run, so it reads as a
+            // note in the margin rather than as the next command in the list.
+            copyPathHint
         }
         .padding(.horizontal, 12)
+    }
+
+    /// Finder's own Copy as Pathname: listed, never run, never registered.
+    private var copyPathHint: some View {
+        hint("C", "Copy Path in Finder", modifiers: "\u{2325}\u{2318}")
     }
 
     // MARK: Row 2 — faces + merge

@@ -70,10 +70,11 @@ final class HUDModel: ObservableObject {
 
     private var editorObserver: AnyCancellable?
 
-    /// The Archicad face is always reachable: without Archicad it explains that
-    /// nothing is running, which is more useful than a face that disappears.
-    /// `--demo-rows` still fakes instances for layout QA.
-    var archicadAvailable: Bool { true }
+    /// Without Archicad on disk there is no face to show: the list can only
+    /// ever be empty, so the face, its footer button, `A`, `⌘1` and the Tab
+    /// cycle all leave it out. `--demo-rows` still fakes instances for layout
+    /// QA, which is the one case where the face exists without Archicad.
+    var archicadAvailable: Bool { archicadInstalled || demoRows != nil }
 
     init(demoRows: Int? = nil) {
         self.demoRows = demoRows

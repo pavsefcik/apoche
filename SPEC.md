@@ -110,7 +110,7 @@ layout jumping on every face switch. `show()` sizes the panel before it is order
 ├────────────────────────────────────────────────────────────────┤
 │ content                                                        │
 ├────────────────────────────────────────────────────────────────┤
-│ ↑↓ Select  ↩ Open  1–9 Direct  esc Close  ⌥⌘C Copy Path in Finder  … R Reload │ 26 pt
+│ ↑↓ Move  ↩ Select  1–9 Direct  esc Close  R Reload   …   ⌥⌘C Copy Path in Finder │ 26 pt
 │ A ArchiCAD  B Bookmarks  P Path History  C Copy History  … M Merge All Finder Windows │ 26 pt
 │                                                                │ 5 pt inset
 └────────────────────────────────────────────────────────────────┘
@@ -124,9 +124,12 @@ column, then a label, centred in a 26 pt row; `HUDFooter.height` is two of those
 `HUDFooter.bottomInset` (5 pt of breathing room under the last row) = 57. Nothing may be
 inserted below the rows: the inset is part of the height the window is sized from.
 
-- **Row 1** is hints: `↑↓ Select`, `↩ Open`, `1–9 Direct`, `esc Close`, then `⌥⌘C Copy Path in
-  Finder` (Finder's own command: listed, never run, never registered). Right-aligned on the
-  Archicad face alone: `R Reload`.
+- **Row 1** is hints from the left — `↑↓ Move`, `↩ Select`, `1–9 Direct`, `esc Close`, and `R
+  Reload` after them on the Archicad face — with `⌥⌘C Copy Path in Finder` always right-aligned.
+  `← →` change face at rest but are **not** in the footer: the row has two edges and the Finder
+  note owns one. (They are documented in §3 Keys; inside the field they move the caret.)
+  It is the one entry the HUD does not run (Finder's own command, listed for reference, never
+  registered), so the margin is where it belongs rather than in the run of commands.
 - **Row 2** is buttons: the four faces, then right-aligned `M` Merge All Finder Windows — a HUD
   command, so next to the faces because it acts on what they list. No Save key: `S` lives in the
   action bar of the two faces that use it, and the active face lights its letter in the accent
@@ -168,6 +171,7 @@ backspace at rest is consumed, and `⌫` from an empty field disarms in **one** 
 | `M` `1–9` | merge Finders, pick row n |
 | `R` | reload the instance list — Archicad face only |
 | `↑ ↓` / `fn`-arrows | move selection |
+| `← →` | previous / next face at rest (inside the search field they move the caret) |
 | `← →` | previous / next face at rest; caret inside the field |
 | `⌘1…⌘4`, `⇥` / `⇧⇥` | switch face (like a Settings tab), in either mode |
 | `⌫` | from an empty field, leave search mode; with text, delete a character |
@@ -278,9 +282,13 @@ AX window titles excluding palette titles, cross-Space `TitleCache`, optional Sc
 for other Spaces, RAM totals including helper processes, 2 s refresh while the HUD is open,
 activation that raises the document window.
 
-`Archicad.isInstalled` (new) = an Archicad `.app` exists on disk (LaunchServices query for
+`Archicad.isInstalled` = an Archicad `.app` exists on disk (LaunchServices query for
 `com.graphisoft.archicad*`, or `/Applications` scan). This — not "is running" — decides whether
-mode `A` and its footer button exist.
+the face exists at all: `HUDModel.archicadAvailable` is `archicadInstalled || demoRows != nil`,
+and it gates the footer button, the bare letter `A`, `⌘1`, the Tab/arrow cycle and `⌘1`'s
+number. The numbers do not shift without it (`⌘2` is Bookmarks with or without Archicad), and
+`⌘1` is swallowed rather than beeping. The installed check runs once at launch, so installing
+Archicad while Apoché runs takes effect on the next launch.
 
 Empty state: "No running Archicad instance" + hint, as in ArchiHUD.
 

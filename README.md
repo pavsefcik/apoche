@@ -42,10 +42,10 @@ once more, because the app is signed by a new identity.
 | `⌘⌥A` | open / close the HUD (global) |
 | `space` | arm the search field (silent: nothing is typed — a space *inside* the query still types normally) |
 | `⌘F` | same, for anyone who does not know the leader |
-| `A` `B` `P` `C` | Archicad · Bookmarks · Path History · Copy History |
-| `⌘1`–`⌘4`, `⇥` | the same faces, natively |
+| `A` `B` `P` `C` | Archicad · Bookmarks · Path History · Copy History (`A` only when Archicad is installed) |
+| `⌘1`–`⌘4`, `⇥` | the same faces, natively (`⌘1` needs Archicad installed; the numbers do not shift) |
 | `←` `→` | previous / next face while the panel is at rest (inside the search field they move the caret) |
-| `↑` `↓` | move selection |
+| `↑` `↓` | move selection (the `Move` cap in the footer) |
 | `↩` | open / switch / commit |
 | `⌥↩` | open in the other container (new window ↔ new tab) |
 | `S` | the action-bar button of the face you are on: `[S] Add from Finder` (Bookmarks) or `[S] Bookmark` (Path History) |
