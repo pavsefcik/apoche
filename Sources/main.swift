@@ -104,7 +104,7 @@ func runSelfTest() -> Bool {
     let build = info["CFBundleVersion"] as? String ?? ""
 
     check("bundle id", bundleID == "com.pavel.apoche", bundleID)
-    check("version", version == "0.1.0" && build == "1", "\(version) (\(build))")
+    check("version", version == "0.2.0" && build == "2", "\(version) (\(build))")
 
     let bundlePath = Bundle.main.bundlePath
     let signature = runProcess("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundlePath])
@@ -218,15 +218,20 @@ func runSelfTest() -> Bool {
           "520 pt titled, shortcuts + HUD + permissions + about")
 
     let shortcuts = ShortcutConfig.load()
-    check("finder shortcuts", shortcuts == .standard,
-          "\(shortcuts.copyPath.display) \(shortcuts.pastePath.display) \(shortcuts.mergeWindows.display)")
+    // One global shortcut only: Copy Path on macOS's own Copy as Pathname.
+    // Everything else is either the system's (⇧⌘G) or HUD-local by design.
+    check("finder shortcuts",
+          ShortcutSettings.standard.copyPath.display == "\u{2303}\u{2325}\u{2318}C"
+            && shortcuts.copyPath.display == ShortcutSettings.standard.copyPath.display,
+          "standard \(ShortcutSettings.standard.copyPath.display) · stored \(shortcuts.copyPath.display) · "
+            + "\(ShortcutSettings.goToPath.display) and \(ShortcutSettings.mergeWindows.display) panel-only")
 
     // A recorder must not hand out the HUD launcher's combination: the loser of
     // that registration race is a shortcut that silently does nothing.
     let clash = Shortcut(keyCode: combo.keyCode, modifiers: combo.carbonModifiers, key: "A")
     let store = ShortcutStore.shared
     store.start()
-    check("shortcut conflict", store.set(clash, for: .mergeWindows) == false,
+    check("shortcut conflict", store.set(clash, for: .copyPath) == false,
           store.conflict ?? "launcher combination rejected")
     store.reset()
 
@@ -337,7 +342,7 @@ func runSelfTest() -> Bool {
 let arguments = CommandLine.arguments
 
 if arguments.contains("--version") {
-    print("Apoché 0.1.0 (1)")
+    print("Apoché 0.2.0 (2)")
     exit(0)
 }
 

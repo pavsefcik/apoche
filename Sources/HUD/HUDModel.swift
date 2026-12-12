@@ -18,14 +18,17 @@ final class HUDModel: ObservableObject {
             }
         }
 
-        var letter: String {
+        /// 1-based position, so the face is ⌘1…⌘4 like a Settings tab.
+        var number: Int {
             switch self {
-            case .archicad: return "A"
-            case .bookmarks: return "B"
-            case .paths: return "P"
-            case .copies: return "C"
+            case .archicad: return 1
+            case .bookmarks: return 2
+            case .paths: return 3
+            case .copies: return 4
             }
         }
+
+        var keyLabel: String { "\u{2318}\(number)" }
     }
 
     nonisolated static let modeDefaultsKey = "apoche.hudMode"
@@ -85,15 +88,15 @@ final class HUDModel: ObservableObject {
 
     var archicadRows: Int { max(instances.count, 1) }
 
-    /// Header 43 + hairline 1 + content + footer 66. Archicad content is
-    /// 8 + 56·n + 8 with its 1 pt separator folded into the top padding, so the
-    /// total is exactly 43 + 8 + 56·n + 8 + 66.
+    /// Header 43 + hairline 1 + content + footer 99 (three 33 pt rows: hints,
+    /// faces, Finder actions). Archicad content is 8 + 56·n + 8 with its 1 pt
+    /// separator folded into the top padding.
     var contentHeight: CGFloat {
         guard !isEditorOpen, mode == .archicad else { return 480 }
         return 15 + 56 * CGFloat(archicadRows)
     }
 
-    var panelHeight: CGFloat { 43 + 1 + contentHeight + 66 }
+    var panelHeight: CGFloat { 43 + 1 + contentHeight + HUDFooter.height }
 
     // MARK: Mode
 
@@ -195,24 +198,25 @@ final class HUDModel: ObservableObject {
         }
     }
 
-    func selectAndCommit(_ index: Int) {
+    /// ⌘C in the panel: copy the selected row's path without leaving the HUD.
+    /// The Archicad and Bookmarks faces have nothing to copy, so they beep like
+    /// any other list would when nothing is selected.
+    func copySelection() {
         switch mode {
         case .archicad:
-            guard instances.indices.contains(index) else { return }
-            select(index)
-            commitSelection()
+            NSSound.beep()
         case .bookmarks:
-            guard bookmarks.results.indices.contains(index) else { return }
-            bookmarks.select(bookmarks.results[index])
-            commitSelection()
+            guard let bookmark = bookmarks.selectedResult ?? bookmarks.results.first else {
+                NSSound.beep()
+                return
+            }
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            pasteboard.setString(bookmark.path, forType: .string)
         case .paths:
-            guard paths.entries.indices.contains(index) else { return }
-            paths.select(paths.entries[index])
-            commitSelection()
+            paths.copySelected()
         case .copies:
-            guard copies.entries.indices.contains(index) else { return }
-            copies.select(copies.entries[index])
-            commitSelection()
+            copies.copySelected()
         }
     }
 

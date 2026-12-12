@@ -86,7 +86,9 @@ final class FinderSync: FIFinderSync {
         let shortcuts = ShortcutConfig.load()
 
         add(submenu, descriptor: FinderMenu.copyPath, shortcut: shortcuts.copyPath)
-        add(submenu, descriptor: FinderMenu.pastePath, shortcut: shortcuts.pastePath)
+        // Go to Path and Merge All Finders have no registered shortcut any more;
+        // showing one here would promise a key that only works inside the HUD.
+        add(submenu, descriptor: FinderMenu.pastePath)
         submenu.addItem(.separator())
         add(submenu, descriptor: FinderMenu.addBookmark)
         add(submenu, descriptor: FinderMenu.mergeWindows)

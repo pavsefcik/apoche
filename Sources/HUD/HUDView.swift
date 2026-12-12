@@ -35,8 +35,12 @@ struct HUDView: View {
                 .frame(height: 1)
             content
                 .frame(height: model.contentHeight)
-            HUDFooter(model: model, onSaveBookmark: onSaveBookmark)
-                .frame(height: 66)
+            HUDFooter(
+                model: model,
+                onSaveBookmark: onSaveBookmark,
+                onFinderAction: { FinderActuator.perform($0) }
+            )
+            .frame(height: HUDFooter.height)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(VisualEffect(material: .hudWindow, blending: .behindWindow))

@@ -2,19 +2,20 @@ import AppKit
 import Carbon.HIToolbox
 import Foundation
 
-/// The Finder commands whose shortcuts stay after the merge. All three are
-/// user-recordable here; `⌥⌘C` already means Copy as Pathname in Finder, so
-/// that is the default, not a hardcoded one.
+/// The one command Apoché registers as a *global* shortcut.
+///
+/// Everything else a user can press is either macOS's own (⇧⌘G for Go to
+/// Folder, ⌃⌥⌘C for Copy as Pathname) or lives inside the HUD, which needs no
+/// registration and therefore cannot fight another app for a combination.
+/// `⌃⌥⌘C` is macOS's standard Copy as Pathname, so Apoché matches the system
+/// instead of teaching a second muscle memory — it just also records the copy
+/// in Copy History.
 enum ShortcutAction: String, CaseIterable, Codable, Hashable {
     case copyPath
-    case pastePath
-    case mergeWindows
 
     var title: String {
         switch self {
         case .copyPath: return L("Copy Path")
-        case .pastePath: return L("Paste Path")
-        case .mergeWindows: return L("Merge All Windows")
         }
     }
 }
@@ -57,72 +58,62 @@ struct Shortcut: Codable, Equatable {
 
 struct ShortcutSettings: Codable, Equatable {
     var copyPath: Shortcut
-    var pastePath: Shortcut
-    var mergeWindows: Shortcut
 
     static let standard = ShortcutSettings(
         copyPath: Shortcut(
             keyCode: UInt32(kVK_ANSI_C),
-            modifiers: UInt32(cmdKey | optionKey),
+            modifiers: UInt32(cmdKey | optionKey | controlKey),
             key: "C"
-        ),
-        pastePath: Shortcut(
-            keyCode: UInt32(kVK_ANSI_G),
-            modifiers: UInt32(cmdKey | optionKey | shiftKey),
-            key: "G"
-        ),
-        mergeWindows: Shortcut(
-            keyCode: UInt32(kVK_ANSI_M),
-            modifiers: UInt32(cmdKey | controlKey),
-            key: "M"
         )
     )
 
-    init(copyPath: Shortcut, pastePath: Shortcut, mergeWindows: Shortcut) {
+    /// Commands the HUD handles itself: shown as footer hints, never registered
+    /// globally. Go to Path is Finder's own ⇧⌘G, Merge All Finders has no system
+    /// shortcut, so the panel gives it ⌃⌘M.
+    static let goToPath = Shortcut(
+        keyCode: UInt32(kVK_ANSI_G),
+        modifiers: UInt32(cmdKey | shiftKey),
+        key: "G"
+    )
+
+    static let mergeWindows = Shortcut(
+        keyCode: UInt32(kVK_ANSI_M),
+        modifiers: UInt32(cmdKey | controlKey),
+        key: "M"
+    )
+
+    init(copyPath: Shortcut) {
         self.copyPath = copyPath
-        self.pastePath = pastePath
-        self.mergeWindows = mergeWindows
     }
 
     private enum CodingKeys: String, CodingKey {
         case copyPath
-        case pastePath
-        case mergeWindows
     }
 
-    /// Tolerant decoding: an Alt Right file carried six commands, and older
-    /// files may miss the newer names. Missing keys fall back to the standard
-    /// combination instead of throwing the file away.
+    /// Tolerant decoding: Alt Right's file carried six commands and older
+    /// Apoché files carried three. Unknown keys are ignored rather than
+    /// throwing the file away, so an upgrade keeps the user's Copy Path.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let standard = ShortcutSettings.standard
         copyPath = try container.decodeIfPresent(Shortcut.self, forKey: .copyPath)
-            ?? standard.copyPath
-        pastePath = try container.decodeIfPresent(Shortcut.self, forKey: .pastePath)
-            ?? standard.pastePath
-        mergeWindows = try container.decodeIfPresent(Shortcut.self, forKey: .mergeWindows)
-            ?? standard.mergeWindows
+            ?? ShortcutSettings.standard.copyPath
     }
 
     subscript(action: ShortcutAction) -> Shortcut {
         get {
             switch action {
             case .copyPath: return copyPath
-            case .pastePath: return pastePath
-            case .mergeWindows: return mergeWindows
             }
         }
         set {
             switch action {
             case .copyPath: copyPath = newValue
-            case .pastePath: pastePath = newValue
-            case .mergeWindows: mergeWindows = newValue
             }
         }
     }
 
     func action(using shortcut: Shortcut) -> ShortcutAction? {
-        ShortcutAction.allCases.first { self[$0].matches(shortcut) }
+        copyPath.matches(shortcut) ? .copyPath : nil
     }
 }
 
@@ -142,15 +133,39 @@ enum ShortcutConfig {
         AppPaths.file("shortcuts.json")
     }
 
+    /// The combination Apoché 0.1 registered as Copy Path. It was a default,
+    /// not a choice, so it is migrated once to the macOS-standard ⌃⌥⌘C instead
+    /// of being mistaken for a user preference.
+    static let legacyCopyPath = Shortcut(
+        keyCode: UInt32(kVK_ANSI_C),
+        modifiers: UInt32(cmdKey | optionKey),
+        key: "C"
+    )
+
+    static let adoptedStandardKey = "apoche.shortcuts.standardAdopted"
+
     static func load() -> ShortcutSettings {
         if let settings = decode(at: appURL()) {
-            return settings
+            return adoptStandardIfStillDefault(settings)
         }
         if let data = UserDefaults.standard.data(forKey: cacheKey),
            let settings = try? JSONDecoder().decode(ShortcutSettings.self, from: data) {
-            return settings
+            return adoptStandardIfStillDefault(settings)
         }
         return .standard
+    }
+
+    /// One-time nudge from the old hardcoded default to macOS's own Copy as
+    /// Pathname. Anything the user actually recorded is left alone.
+    private static func adoptStandardIfStillDefault(_ settings: ShortcutSettings) -> ShortcutSettings {
+        guard !UserDefaults.standard.bool(forKey: adoptedStandardKey) else { return settings }
+        UserDefaults.standard.set(true, forKey: adoptedStandardKey)
+        guard settings.copyPath.matches(legacyCopyPath) else { return settings }
+        var migrated = settings
+        migrated.copyPath = ShortcutSettings.standard.copyPath
+        save(migrated)
+        NSLog("Apoché: Copy Path moved from \(legacyCopyPath.display) to \(migrated.copyPath.display)")
+        return migrated
     }
 
     static func save(_ settings: ShortcutSettings) {

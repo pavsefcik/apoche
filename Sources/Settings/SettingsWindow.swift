@@ -22,7 +22,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 16) {
             header
 
-            SettingsCard(title: "Finder Shortcuts") {
+            SettingsCard(title: "Global Shortcut") {
                 VStack(spacing: 6) {
                     ForEach(ShortcutAction.allCases, id: \.self) { action in
                         ShortcutRecorderRow(action: action, store: shortcuts)
@@ -34,7 +34,7 @@ struct SettingsView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     HStack(spacing: 8) {
-                        Text("Click a shortcut and press the new key combination.")
+                        Text("Apoché registers this one; Go to Path (⇧⌘G) and Merge All Finders (⌃⌘M) work inside the HUD.")
                             .font(.system(size: 10.5))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -245,8 +245,6 @@ private struct ShortcutRecorderRow: View {
     private var symbol: String {
         switch action {
         case .copyPath: return "doc.on.doc"
-        case .pastePath: return "doc.on.clipboard"
-        case .mergeWindows: return "rectangle.on.rectangle"
         }
     }
 

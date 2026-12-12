@@ -267,10 +267,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func installStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
-            let configuration = NSImage.SymbolConfiguration(pointSize: 18, weight: .medium)
+            // ArchiHUD's status item: the plain template symbol, sized by the
+            // menu bar itself. A pointSize override made it visibly too big.
             let image = NSImage(systemSymbolName: "square.stack.3d.up.fill",
-                                accessibilityDescription: "Apoché")?
-                .withSymbolConfiguration(configuration)
+                                accessibilityDescription: "Apoché")
             image?.isTemplate = true
             button.image = image
             button.toolTip = "Apoché"
@@ -281,15 +281,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = item
     }
 
+    /// Left click opens the menu, as it does in every other menu-bar app. The
+    /// HUD is one item away (⌥⌘A, or Open the HUD), so a left click no longer
+    /// hides a menu behind a right click nobody discovers.
     @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
-        let event = NSApp.currentEvent
-        let rightClick = event?.type == .rightMouseUp
-            || event?.modifierFlags.contains(.control) == true
-        if rightClick {
-            showStatusMenu()
-        } else {
-            hud.toggle()
-        }
+        showStatusMenu()
     }
 
     // MARK: - Menu
@@ -307,44 +303,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.autoenablesItems = false
 
-        let instances = LaunchOptions.demoRows.map(HUDModel.demoInstances) ?? Archicad.instances()
-        if instances.isEmpty {
-            let empty = NSMenuItem(title: "No running Archicad instance", action: nil, keyEquivalent: "")
-            empty.isEnabled = false
-            menu.addItem(empty)
-        } else {
-            for instance in instances {
-                let item = NSMenuItem(title: instance.project,
-                                      action: #selector(switchToMenuItem(_:)),
-                                      keyEquivalent: "")
-                item.target = self
-                item.representedObject = InstanceBox(instance)
-                let view = InstanceMenuItemView(instance: instance, width: 430)
-                view.menuItem = item
-                item.view = view
-                menu.addItem(item)
-            }
-        }
+        let toggleTitle = hud.isVisible ? "Hide the HUD" : "Open the HUD"
+        let toggle = NSMenuItem(title: toggleTitle,
+                                action: #selector(toggleHUD),
+                                keyEquivalent: "a")
+        toggle.keyEquivalentModifierMask = [.option, .command]
+        toggle.target = self
+        menu.addItem(toggle)
 
         menu.addItem(.separator())
-        addModeItem(.bookmarks, to: menu)
-        addModeItem(.paths, to: menu)
-        addModeItem(.copies, to: menu)
 
-        let save = NSMenuItem(title: "Save as Bookmark", action: #selector(saveAsBookmark), keyEquivalent: "")
-        save.target = self
-        menu.addItem(save)
-
-        menu.addItem(.separator())
         let settings = NSMenuItem(title: "Settings\u{2026}", action: #selector(openSettings), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
 
-        let permissions = NSMenuItem(title: "Permissions\u{2026}",
-                                     action: #selector(openOnboarding),
-                                     keyEquivalent: "")
-        permissions.target = self
-        menu.addItem(permissions)
+        let updates = NSMenuItem(title: "Check for Updates\u{2026}", action: #selector(checkForUpdates), keyEquivalent: "")
+        updates.target = self
+        menu.addItem(updates)
+
+        menu.addItem(.separator())
 
         let quit = NSMenuItem(title: "Quit Apoché", action: #selector(quit), keyEquivalent: "q")
         quit.target = self
@@ -352,31 +329,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return menu
     }
 
-    private func addModeItem(_ mode: HUDModel.Mode, to menu: NSMenu) {
-        let item = NSMenuItem(title: mode.title,
-                              action: #selector(showModeMenuItem(_:)),
-                              keyEquivalent: "")
-        item.target = self
-        item.representedObject = mode.rawValue
-        menu.addItem(item)
+    @objc private func toggleHUD() {
+        hud.toggle()
     }
 
-    @objc private func switchToMenuItem(_ sender: NSMenuItem) {
-        guard let instance = (sender.representedObject as? InstanceBox)?.instance else { return }
-        Archicad.activate(pid: instance.pid)
-    }
-
-    @objc private func showModeMenuItem(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String,
-              let mode = HUDModel.Mode(rawValue: raw) else { return }
-        hud.show(mode: mode)
-    }
-
-    @objc private func saveAsBookmark() {
-        BookmarkCoordinator.shared.presentNewBookmark(
-            useFinderSelection: true,
-            finderContext: NSWorkspace.shared.frontmostApplication
-        )
+    @objc private func checkForUpdates() {
+        UpdateCheck.shared.run()
     }
 
     /// Entry point for FinderAction.openSettings.
@@ -391,131 +349,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
-    @objc private func openOnboarding() {
-        onboarding.show()
-    }
-
     @objc private func quit() {
         NSApp.terminate(nil)
     }
 }
 
-private final class InstanceBox: NSObject {
-    let instance: ACInstance
-    init(_ instance: ACInstance) { self.instance = instance }
-}
-
-/// Menu row with a project name and a small grey second line (workspace · PID ·
-/// RAM); native menu items cannot render two lines.
-private final class InstanceMenuItemView: NSView {
-    private let instance: ACInstance
-
-    weak var menuItem: NSMenuItem?
-    private var hovered = false
-    private var systemHighlighted = false
-    private var pollTimer: Timer?
-
-    init(instance: ACInstance, width: CGFloat) {
-        self.instance = instance
-        super.init(frame: NSRect(x: 0, y: 0, width: width, height: 40))
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        pollTimer?.invalidate()
-        pollTimer = nil
-        guard window != nil else { return }
-        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
-            guard let self, let item = self.menuItem else { return }
-            if item.isHighlighted != self.systemHighlighted {
-                self.systemHighlighted = item.isHighlighted
-                self.needsDisplay = true
-            }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        pollTimer = timer
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        for area in trackingAreas { removeTrackingArea(area) }
-        addTrackingArea(NSTrackingArea(rect: bounds,
-                                       options: [.mouseEnteredAndExited, .activeAlways],
-                                       owner: self, userInfo: nil))
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        hovered = true
-        needsDisplay = true
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        hovered = false
-        needsDisplay = true
-    }
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    override func mouseDown(with event: NSEvent) {
-        hovered = true
-        needsDisplay = true
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        guard let item = menuItem, let action = item.action else { return }
-        item.menu?.cancelTracking()
-        DispatchQueue.main.async {
-            NSApp.sendAction(action, to: item.target, from: item)
-        }
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let selected = hovered || systemHighlighted
-        if selected {
-            NSColor.selectedContentBackgroundColor.setFill()
-            NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 1), xRadius: 5, yRadius: 5).fill()
-        }
-
-        let titleColor = selected ? NSColor.selectedMenuItemTextColor : .labelColor
-        let subtitleColor = selected
-            ? NSColor.selectedMenuItemTextColor.withAlphaComponent(0.75)
-            : .secondaryLabelColor
-
-        if instance.isActive {
-            let dot = NSBezierPath(ovalIn: NSRect(x: 8, y: 26, width: 7, height: 7))
-            (selected ? NSColor.selectedMenuItemTextColor : .controlAccentColor).setFill()
-            dot.fill()
-        }
-
-        let textX: CGFloat = 24
-        let textWidth = bounds.width - textX - 12
-
-        let titleStyle = NSMutableParagraphStyle()
-        titleStyle.lineBreakMode = .byTruncatingMiddle
-        (instance.project as NSString).draw(
-            in: NSRect(x: textX, y: 19, width: textWidth, height: 17),
-            withAttributes: [.font: NSFont.systemFont(ofSize: 13, weight: .regular),
-                             .foregroundColor: titleColor,
-                             .paragraphStyle: titleStyle])
-
-        var pieces: [String] = []
-        if !instance.workspace.isEmpty { pieces.append(instance.workspace) }
-        pieces.append("PID \(instance.pid)")
-        pieces.append(instance.memoryLabel)
-
-        let subtitleStyle = NSMutableParagraphStyle()
-        subtitleStyle.lineBreakMode = .byTruncatingTail
-        (pieces.joined(separator: "  \u{00B7}  ") as NSString).draw(
-            in: NSRect(x: textX, y: 4, width: textWidth, height: 14),
-            withAttributes: [.font: NSFont.systemFont(ofSize: 10.5),
-                             .foregroundColor: subtitleColor,
-                             .paragraphStyle: subtitleStyle])
-    }
-}
-
-/// Bookmark commands the Finder extension sends over the `apoche://` scheme.
+/// Commands the Finder extension and the URL scheme can ask the app for.
 enum BookmarkCommand: String {
     case addBookmark = "add-bookmark"
     case openHistory = "open-history"

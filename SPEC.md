@@ -13,7 +13,7 @@ when this file is silent, the two source repos are the reference.
 | | |
 | --- | --- |
 | Display name | **Apoché** (accent kept in every user-visible string) |
-| Version | **0.1.0** (`CFBundleShortVersionString`), build 1 |
+| Version | **0.2.0** (`CFBundleShortVersionString`), build 2 |
 | Deployment floor | **macOS 26.0** (`-target arm64-apple-macos26.0`) |
 | Build | `swiftc` + scripts only — **no `.xcodeproj`, no `xcodebuild`** |
 | Swift language mode | `-swift-version 5` (ports 9k lines of existing code; do not migrate to 6 now) |
@@ -105,17 +105,20 @@ Panel re-centres on the screen under the pointer and animates its height change.
 ├──────────────────────────────────────────────┤
 │ content                                      │
 ├──────────────────────────────────────────────┤
-│ ↑↓ select  ↩ switch  1–9 direct  esc close  r│ 33 pt
-│ A ArchiCAD  B Bookmarks  P Path History      │ 33 pt
-│ C Copy History            S Save as Bookmark │
-└──────────────────────────────────────────────┘
+│ ↑↓ Select ↩ Open ⌘1–4 Face esc Close  ⌘R Reload │ 33 pt
+│ ⌘1 ArchiCAD ⌘2 Bookmarks ⌘3 Path History …        │ 33 pt
+│ ⌃⌥⌘C Copy Path ⇧⌘G Go to Path ⌃⌘M Merge Finders   │ 33 pt
+└──────────────────────────────────────────────────┘
 ```
 
 Header: stack glyph 12 pt semibold secondary, "Apoché" 13 pt semibold, trailing context text
 11 pt secondary (`n instances` / result count), `⌘⌥A` 11 pt rounded tertiary, gear button.
 
-Footer row 2 items are **buttons** (clickable) styled like the key caps, active mode highlighted
-with `.primary` + accent dot; `A` is only rendered when Archicad is installed (see §7).
+All three rows use one alignment rule: a keycap with a fixed minimum width, then a label, on a
+shared baseline, one spacing value. Row 1 is hints only. Row 2 and row 3 are **buttons** styled
+like the key caps, the active face highlighted with `.primary` + accent dot; `⌘1` is only
+rendered when Archicad is installed (see §7). `HUDFooter.height` (99) is the single source for
+the footer's height — `HUDModel.panelHeight` adds it.
 
 ### Modes
 
@@ -128,20 +131,29 @@ If `lastMode == .archicad` and Archicad is not installed → fall back to `.book
 
 ### Keys
 
+Every command carries a modifier. Each face is a search field first, so a bare key has to stay
+a character or typing a bookmark name would switch faces on the way — the earlier
+single-letter commands (`A B P C S`, `j k r`, `1–9`) are **gone**.
+
 | Key | Action |
 | --- | --- |
 | `⌘⌥A` (global) | open HUD / close if open |
-| `↑ ↓` `j k` | move selection |
+| `↑ ↓` / `fn`-arrows | move selection |
 | `↩` | open / switch / commit |
-| `1–9` | pick row n and commit |
+| `⌘1…⌘4` | switch face (like a Settings tab) |
+| `⌃Tab` / `⌃⇧Tab` | next / previous face |
+| `⌘C` | copy the selected path, staying in the panel |
+| `⌘S` | Save as Bookmark (§5) |
+| `⌘R` | reload the current face |
+| `⌃⌥⌘C` | Copy Path in Finder (also the global hot key) |
+| `⇧⌘G` | Go to Path in Finder |
+| `⌃⌘M` | Merge All Finders |
 | `esc` | inline editor cancel, else delete-mode end, else clear search if non-empty, else close HUD |
-| `r` | reload the current face |
-| `A B P C` | switch mode |
-| `S` | Save as Bookmark (§5) |
 
-**Single-letter rule (important):** `A B P C S` act as commands only while the search field is
-**empty**; with text in it they type normally. `⌥A ⌥B ⌥P ⌥C ⌥S` always act as commands.
-Document this in the footer tooltips. Do not register extra global hotkeys for them.
+`⌘1…⌘4` and `⌘R`/`⌘S` are intercepted by the local key monitor, so they work while the search
+field has focus. The three Finder commands are panel actions: they run `FinderActuator` against
+the real Finder, never from a registered hot key of their own — the only global combos are
+`⌘⌥A` and Copy Path.
 
 ### Behaviour
 
@@ -191,13 +203,28 @@ Reuse `BookmarkCoordinator.preferredNewBookmarkPath` instead of re-implementing 
 
 ## 6. Menu bar
 
-Same status item for both affordances (`sendAction(on: [.leftMouseUp, .rightMouseUp])`):
+Both mouse buttons open the menu — a menu-bar app that hides its menu behind a right click is a
+discovery problem, and the HUD is one item (or `⌘⌥A`) away.
 
-- **left click** → toggle the HUD (same panel, current `lastMode`)
-- **right click** → menu: running Archicad instances (two-line rows), Bookmarks, Path History,
-  Copy History, Save as Bookmark, separator, Settings…, Permissions…, Quit Apoché
+```
+Open the HUD / Hide the HUD        ⌥⌘A
+────────────────────────────────────────
+Settings…                           ⌘,
+Check for Updates…
+────────────────────────────────────────
+Quit Apoché                         ⌘Q
+```
 
-The icon is `square.stack.3d.up.fill`, 18 pt, weight `.medium`, `isTemplate = true`.
+Nothing else: the Archicad instance list, the face shortcuts and "Permissions…" were removed.
+Instances are the HUD's Archicad face; permissions are a card in Settings and in onboarding.
+
+`Check for Updates…` reads an optional `ApocheUpdateFeedURL` from Info.plist
+(`{"version": "…", "url": "…"}`). Without that key it says so — it never claims "up to date"
+against a feed that does not exist.
+
+The icon is `square.stack.3d.up.fill` with `isTemplate = true` and **no** `SymbolConfiguration`:
+ArchiHUD's status item used the bare symbol and let the menu bar size it, and the previous
+`pointSize: 18, weight: .medium` override rendered visibly too large.
 
 ---
 
@@ -225,10 +252,11 @@ Connect to Server. Renames: module `ApocheFinderSync`, `NSExtensionPrincipalClas
 URL scheme `apoche`, URL host names rebased. The extension bundles its own `Localized.swift`
 (two `L` symbols cannot share one module).
 
-Removed global hotkeys: `⌥⌘B`, `⇧⌥⌘B`, `⌃⌘H`, `⌃⌘C`. Kept: `⌥⌘C` (copy path), `⇧⌥⌘G`
-(paste path), `⌃⌘M` (merge windows). One global hotkey added: `⌘⌥A` (HUD).
+**One** global shortcut remains: `⌃⌥⌘C` (Copy Path, macOS's own Copy as Pathname). `⇧⌥⌘G` and
+`⌃⌘M` are no longer registered globally — they are panel actions (`⇧⌘G`, `⌃⌘M`) plus buttons in
+the HUD footer, so they cannot collide with another app. A recorder may never take `⌘⌥A`.
 
-`ShortcutConfig`/`ShortcutStore` stay only for those three Finder commands; `shortcuts.json`
+`ShortcutConfig`/`ShortcutStore` now carry only Copy Path; `shortcuts.json`
 moves to `~/Library/Application Support/Apoché/shortcuts.json`.
 
 ---
@@ -248,7 +276,7 @@ New bundle id + signature means fresh TCC. First launch shows one onboarding win
 Accessibility (required: hotkey, AX titles, Finder selection), Screen Recording (optional:
 project names on other Spaces), Automation → Finder, Launch at Login. Deep links to the exact
 System Settings panes, live status ticks, "Continue" enabled once Accessibility is granted.
-Reachable later from the menu-bar menu (Permissions…) and Settings.
+Reachable later from Settings (**Show Onboarding…**) and from the menu-bar menu's Settings item.
 
 The same rows are rendered by onboarding and Settings (`PermissionRows`), so the two windows
 cannot drift. Two rules that are not obvious and must not be "simplified" away:
@@ -282,7 +310,7 @@ a permission line from a shell-spawned run.
 | Flag | Effect |
 | --- | --- |
 | `--list` | print one line per running Archicad instance, exit 0 |
-| `--version` | print `Apoché 0.1.0 (1)`, exit 0 |
+| `--version` | print `Apoché 0.2.0 (2)`, exit 0 |
 | `--show <mode>` | implemented from M1 on. launch, open the HUD in `archicad\|bookmarks\|paths\|copies`, keep running |
 | `--demo-rows <n>` | with `--show archicad`: render `n` synthetic instances (layout QA only) |
 | `--menu-selftest` | print every Finder context-menu item the extension contributes |

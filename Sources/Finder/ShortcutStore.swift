@@ -1,8 +1,8 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// Registers the three global Finder shortcuts and is the settings window's
-/// model: it owns the editable combinations, conflict state and reset.
+/// Registers the single global Finder shortcut and is the settings window's
+/// model: it owns the editable combination, conflict state and reset.
 @MainActor
 final class ShortcutStore: ObservableObject {
     static let shared = ShortcutStore()
@@ -67,12 +67,6 @@ final class ShortcutStore: ObservableObject {
 
         hotKeys.append(GlobalHotKey(combo: combo(settings.copyPath)) {
             Task { @MainActor in FinderActuator.perform(.copyPath) }
-        })
-        hotKeys.append(GlobalHotKey(combo: combo(settings.pastePath)) {
-            Task { @MainActor in FinderActuator.perform(.pastePath) }
-        })
-        hotKeys.append(GlobalHotKey(combo: combo(settings.mergeWindows)) {
-            Task { @MainActor in FinderActuator.perform(.mergeWindows) }
         })
 
         // Carbon fails quietly when another app already owns a combination;

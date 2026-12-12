@@ -32,22 +32,26 @@ see a different app each time.
 | Key | Action |
 | --- | --- |
 | `⌘⌥A` | open / close the HUD (global) |
-| `A` `B` `P` `C` | Archicad · Bookmarks · Path History · Copy History |
-| `↑` `↓` / `j` `k` | move selection |
+| `⌘1` `⌘2` `⌘3` `⌘4` | Archicad · Bookmarks · Path History · Copy History |
+| `⌃Tab` / `⌃⇧Tab` | next / previous face |
+| `↑` `↓` | move selection |
 | `↩` | open / switch / commit |
-| `1`–`9` | pick row n and commit |
+| `⌘C` | copy the selected path, staying in the panel |
+| `⌘S` | save the current selection as a bookmark |
+| `⌘R` | reload the current face |
 | `esc` | cancel editor, end delete mode, clear search, then close |
-| `r` | reload the current face |
-| `S` | save the current selection as a bookmark |
-| `⌥⌘C` | Copy Path (Finder) |
-| `⇧⌥⌘G` | Paste Path (Finder) |
-| `⌃⌘M` | Merge All Windows (Finder) |
+| `⌃⌥⌘C` | Copy Path in Finder (global, macOS's Copy as Pathname) |
+| `⇧⌘G` | Go to Path in Finder (panel only) |
+| `⌃⌘M` | Merge All Finders (panel only) |
 
-**Single-letter rule:** `A B P C S` act as commands only while the search
-field is empty; with text in it they type normally. `⌥A ⌥B ⌥P ⌥C ⌥S` always
-act as commands. The footer tooltips say the same.
+**No bare-letter commands.** Each face is a search field, so a plain key must stay a
+character — typing a bookmark name used to switch faces. Faces are `⌘1…⌘4` like a
+Settings tab, and the three Finder commands appear in the footer's bottom row.
 
-The three Finder commands are configurable in Settings; `⌘⌥A` is the HUD
+Only `⌘⌥A` and Copy Path are registered globally; `⇧⌘G` and `⌃⌘M` are panel actions,
+so Apoché cannot fight another app for them.
+
+Copy Path is configurable in Settings; `⌘⌥A` is the HUD
 hot key. No other global hot keys are registered.
 
 ## Permissions
@@ -64,8 +68,7 @@ deep-link to the exact System Settings panes:
 | Launch at Login | Start Apoché at login (`SMAppService`) | optional |
 
 Accessibility is the only gate for the onboarding window's Continue button.
-Onboarding is reachable later from the menu-bar menu (Permissions…) and from
-Settings.
+Onboarding is reachable later from Settings (**Show Onboarding…**).
 
 One binary serves every version: the pane is renamed at runtime by
 `PermissionCatalog`, because the TCC service and the AX APIs never changed. The
@@ -96,7 +99,7 @@ untouched for rollback. The same copy can be re-run by hand with
 ## Test hooks
 
 ```sh
-build/Apoché.app/Contents/MacOS/Apoche --version        # Apoché 0.1.0 (1)
+build/Apoché.app/Contents/MacOS/Apoche --version        # Apoché 0.2.0 (2)
 build/Apoché.app/Contents/MacOS/Apoche --selftest       # bundle, signature, appex, data, HUD,
                                                         # hotkey, onboarding/permissions, migration
 build/Apoché.app/Contents/MacOS/Apoche --list           # running Archicad instances
@@ -136,12 +139,12 @@ focused. Escape steps back one level (editor → delete mode → filter → pane
 
 `Settings…` in the menu-bar menu and the HUD gear open the same window:
 
-- **Finder Shortcuts** — record `⌥⌘C`, `⇧⌥⌘G` and `⌃⌘M`, with conflict
-  detection and Restore Defaults.
+- **Global Shortcut** — record Copy Path (`⌃⌥⌘C` by default, macOS's own
+  Copy as Pathname), with conflict detection and Restore Defaults.
 - **HUD** — restore-last-face, Archicad RAM refresh interval and Launch at
   Login.
 - **Permissions** — the same live rows as onboarding.
-- **About** — app icon, `Apoché 0.1.0 (1)`, bundle id and the data folder.
+- **About** — app icon, `Apoché 0.2.0 (2)`, bundle id and the data folder.
 
 ## Layout
 

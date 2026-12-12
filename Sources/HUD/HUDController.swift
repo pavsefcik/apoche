@@ -158,8 +158,11 @@ final class HUDController: NSObject {
     }
 
     /// `--press`: runs key tokens through the same policy the event monitor
-    /// uses, so scripts can exercise mode letters, ⌥-letters and Escape on a
-    /// machine where synthetic OS keyboard events are not permitted.
+    /// uses, so scripts can exercise faces and commands on a machine where
+    /// synthetic OS keyboard events are not permitted.
+    ///
+    /// Tokens are modifier-prefixed key names: `cmd-2`, `cmd-shift-g`,
+    /// `cmd-ctrl-m`, `cmd-opt-c`, `esc`, `up`, `down`, `return`, `menu`.
     func performTestKeys(_ tokens: [String]) {
         for (index, token) in tokens.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4 * Double(index + 1)) { [weak self] in
@@ -168,44 +171,37 @@ final class HUDController: NSObject {
         }
     }
 
+    private static let testKeys: [String: (keyCode: UInt16, characters: String)] = [
+        "a": (0, "a"), "s": (1, "s"), "c": (8, "c"), "b": (11, "b"), "p": (35, "p"),
+        "g": (5, "g"), "m": (40, "m"), "r": (15, "r"), "1": (18, "1"), "2": (19, "2"),
+        "3": (20, "3"), "4": (21, "4"), "5": (23, "5"), "6": (22, "6"), "7": (26, "7"),
+        "8": (28, "8"), "9": (25, "9"),
+        "esc": (53, "\u{1B}"), "return": (36, "\r"),
+        "up": (126, "\u{F700}"), "down": (125, "\u{F701}"),
+        "tab": (48, "\t"),
+    ]
+
     private func performTestKey(_ token: String) {
         if token == "menu" {
             AppDelegate.shared?.showStatusMenu()
             return
         }
 
-        let option = token.hasPrefix("opt-")
-        let name = option ? String(token.dropFirst(4)) : token
+        var parts = token.split(separator: "-").map(String.init)
+        guard let name = parts.popLast(), let key = Self.testKeys[name] else { return }
 
-        let keyCode: UInt16
-        let characters: String
-        switch name {
-        case "a": keyCode = 0; characters = "a"
-        case "s": keyCode = 1; characters = "s"
-        case "c": keyCode = 8; characters = "c"
-        case "b": keyCode = 11; characters = "b"
-        case "p": keyCode = 35; characters = "p"
-        case "j": keyCode = 38; characters = "j"
-        case "k": keyCode = 40; characters = "k"
-        case "r": keyCode = 15; characters = "r"
-        case "1": keyCode = 18; characters = "1"
-        case "2": keyCode = 19; characters = "2"
-        case "3": keyCode = 20; characters = "3"
-        case "4": keyCode = 21; characters = "4"
-        case "5": keyCode = 23; characters = "5"
-        case "6": keyCode = 22; characters = "6"
-        case "7": keyCode = 26; characters = "7"
-        case "8": keyCode = 28; characters = "8"
-        case "9": keyCode = 25; characters = "9"
-        case "esc": keyCode = 53; characters = "\u{1B}"
-        case "return": keyCode = 36; characters = "\r"
-        case "up": keyCode = 126; characters = "\u{F700}"
-        case "down": keyCode = 125; characters = "\u{F701}"
-        default: return
+        var flags: NSEvent.ModifierFlags = []
+        for part in parts {
+            switch part {
+            case "cmd": flags.insert(.command)
+            case "opt": flags.insert(.option)
+            case "ctrl": flags.insert(.control)
+            case "shift": flags.insert(.shift)
+            default: return
+            }
         }
 
         guard let panel else { return }
-        let flags: NSEvent.ModifierFlags = option ? [.option] : []
         guard let event = NSEvent.keyEvent(
             with: .keyDown,
             location: .zero,
@@ -213,10 +209,10 @@ final class HUDController: NSObject {
             timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: panel.windowNumber,
             context: nil,
-            characters: characters,
-            charactersIgnoringModifiers: characters,
+            characters: key.characters,
+            charactersIgnoringModifiers: key.characters,
             isARepeat: false,
-            keyCode: keyCode
+            keyCode: key.keyCode
         ) else { return }
 
         if !handleKeyDown(event) {
@@ -347,12 +343,21 @@ final class HUDController: NSObject {
     }
 
     /// Returns true when the key was consumed by the HUD.
+    ///
+    /// Every command carries a modifier, because each face is a search field
+    /// first: a bare `a` has to stay an `a`, or typing a bookmark name would
+    /// switch faces, save the row and merge Finder windows on the way. The
+    /// letters that used to be commands are gone; faces are ⌘1–⌘4 like a
+    /// Settings tab, and the three Finder commands carry the combinations the
+    /// footer shows.
     private func handleKeyDown(_ event: NSEvent) -> Bool {
         guard isVisible, let panel, event.window === panel || event.windowNumber == panel.windowNumber else { return false }
 
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        let optionCommand = flags.contains(.option) && !flags.contains(.command) && !flags.contains(.control)
-        let plain = flags.isDisjoint(with: [.command, .control, .option])
+        let command = flags.contains(.command)
+        let option = flags.contains(.option)
+        let control = flags.contains(.control)
+        let shift = flags.contains(.shift)
 
         // Escape steps one level up: editor, delete mode, non-empty filter,
         // then the panel itself.
@@ -362,66 +367,55 @@ final class HUDController: NSObject {
         }
 
         // The inline form owns its keys: Tab moves between fields, Return
-        // presses the default button, the arrows move the caret. Only the
-        // ⌥-letter commands work while it is open.
+        // presses the default button, the arrows move the caret. Face switching
+        // still works, and leaves the form first.
         if model.isEditingBookmark {
-            if optionCommand, let mode = mode(for: event) {
+            if command, !option, !control, let mode = mode(forNumberEvent: event) {
                 model.bookmarks.dismissEditor()
                 model.selectMode(mode, force: true)
-                return true
-            }
-            if optionCommand,
-               event.charactersIgnoringModifiers?.lowercased() == "s" {
-                // ⌥S is a command in every state: leave the form and start the
-                // Save as Bookmark flow for the face underneath.
-                model.bookmarks.dismissEditor()
-                model.saveBookmark()
                 return true
             }
             return false
         }
 
-        if let characters = event.charactersIgnoringModifiers?.lowercased(), characters.count == 1 {
-            if optionCommand {
-                if let mode = mode(for: characters) {
-                    model.selectMode(mode, force: true)
-                    return true
-                }
-                if characters == "s" {
-                    model.saveBookmark()
-                    return true
-                }
+        // ⌃Tab / ⌃⇧Tab cycle faces — the other native way to change a tab.
+        if control, !command, !option, event.keyCode == 48 {
+            cycleMode(by: shift ? -1 : 1)
+            return true
+        }
+
+        if command {
+            if !option, !control, let mode = mode(forNumberEvent: event) {
+                model.selectMode(mode, force: true)
+                return true
             }
 
-            if plain {
-                let searchEmpty = !model.hasSearchText
-                if let mode = mode(for: characters), searchEmpty {
-                    model.selectMode(mode, force: true)
-                    return true
-                }
-                if characters == "s", searchEmpty {
-                    model.saveBookmark()
-                    return true
-                }
-                if searchEmpty {
-                    switch characters {
-                    case "j":
-                        model.moveSelection(1)
-                        return true
-                    case "k":
-                        model.moveSelection(-1)
-                        return true
-                    case "r":
-                        reloadCurrentFace()
-                        return true
-                    default:
-                        break
-                    }
-                    if let digit = Int(characters), (1...9).contains(digit) {
-                        model.selectAndCommit(digit - 1)
-                        return true
-                    }
-                }
+            // The three Finder commands, in the combinations the footer shows.
+            if control, option, !shift, event.keyCode == 8 {      // ⌃⌥⌘C
+                FinderActuator.perform(.copyPath)
+                return true
+            }
+            if control, !option, !shift, event.keyCode == 40 {     // ⌃⌘M
+                FinderActuator.perform(.mergeWindows)
+                return true
+            }
+            if !control, !option, shift, event.keyCode == 5 {      // ⇧⌘G
+                FinderActuator.perform(.goToFolder)
+                return true
+            }
+
+            switch event.keyCode {
+            case 15: // ⌘R
+                reloadCurrentFace()
+                return true
+            case 1: // ⌘S
+                model.saveBookmark()
+                return true
+            case 8 where !option && !control && !shift: // ⌘C
+                model.copySelection()
+                return true
+            default:
+                break
             }
         }
 
@@ -446,19 +440,19 @@ final class HUDController: NSObject {
         }
     }
 
-    private func mode(for event: NSEvent) -> HUDModel.Mode? {
-        guard let characters = event.charactersIgnoringModifiers?.lowercased() else { return nil }
-        return mode(for: characters)
+    /// ⌘1–⌘4 on the number row, mapped to the face at that position.
+    private func mode(forNumberEvent event: NSEvent) -> HUDModel.Mode? {
+        guard let characters = event.charactersIgnoringModifiers,
+              let digit = Int(characters), (1...4).contains(digit) else { return nil }
+        guard let wanted = HUDModel.Mode.allCases.first(where: { $0.number == digit }) else { return nil }
+        return wanted == .archicad && !model.archicadAvailable ? nil : wanted
     }
 
-    private func mode(for character: String) -> HUDModel.Mode? {
-        switch character {
-        case "a": return .archicad
-        case "b": return .bookmarks
-        case "p": return .paths
-        case "c": return .copies
-        default: return nil
-        }
+    private func cycleMode(by delta: Int) {
+        let modes = HUDModel.Mode.allCases.filter { $0 != .archicad || model.archicadAvailable }
+        guard !modes.isEmpty, let current = modes.firstIndex(of: model.mode) else { return }
+        let next = modes[((current + delta) % modes.count + modes.count) % modes.count]
+        model.selectMode(next, force: true)
     }
 
     private func stepBack() {
