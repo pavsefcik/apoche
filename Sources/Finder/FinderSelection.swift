@@ -33,6 +33,12 @@ enum FinderSelection {
         let path: String?
         /// Where `path` came from, for the log.
         let source: String
+        /// What Finder reported as selected, and the first error it raised while
+        /// reading the selection. A selection that cannot be read and a
+        /// selection that is empty are different failures, and the log has to
+        /// say which one happened.
+        var selectionCount: Int? = nil
+        var selectionIssue: String? = nil
     }
 
     static func location() -> Location {
@@ -42,22 +48,37 @@ enum FinderSelection {
             -- Outside every try: an Automation denial must surface as an error
             -- instead of quietly looking like an empty selection.
             set finderName to name
+            -- The selection is read on its own first, so a coercion failure names
+            -- itself in the log instead of looking like "nothing selected".
             try
-                set seen to 0
-                repeat with anItem in (selection)
-                    set seen to seen + 1
-                    if seen > 8 then exit repeat
-                    try
-                        set end of output to "SP|" & (POSIX path of (anItem as alias))
-                    end try
-                    try
-                        set end of output to "SU|" & (URL of anItem as text)
-                    end try
-                    try
-                        set end of output to "SN|" & (name of anItem as text)
-                    end try
-                end repeat
+                set selectionCount to (count of (selection))
+                set end of output to "SC|" & (selectionCount as text)
+            on error errMsg number errNum
+                set selectionCount to 0
+                set end of output to "SE|" & (errNum as text) & "|" & errMsg
             end try
+            if selectionCount > 0 then
+                try
+                    set seen to 0
+                    repeat with anItem in (selection)
+                        set seen to seen + 1
+                        if seen > 8 then exit repeat
+                        try
+                            set end of output to "SP|" & (POSIX path of (anItem as alias))
+                        on error errMsg number errNum
+                            set end of output to "SX|" & (seen as text) & "|" & (errNum as text) & "|" & errMsg
+                        end try
+                        try
+                            set end of output to "SU|" & (URL of anItem as text)
+                        end try
+                        try
+                            set end of output to "SN|" & (name of anItem as text)
+                        end try
+                    end repeat
+                on error errMsg number errNum
+                    set end of output to "SE|" & (errNum as text) & "|" & errMsg
+                end try
+            end if
             try
                 set wTarget to target of front Finder window
                 try
@@ -95,6 +116,8 @@ enum FinderSelection {
         var target = Items()
         var insertionPath: String?
         var raw: [String] = []
+        var selectionCount: Int?
+        var selectionIssue: String?
 
         if result.numberOfItems > 0 {
             for index in 1...result.numberOfItems {
@@ -114,19 +137,99 @@ enum FinderSelection {
                 case "TU|": target.urls.append(value)
                 case "TN|": target.names.append(value)
                 case "IL|": if insertionPath == nil { insertionPath = value }
+                case "SC|": selectionCount = Int(value)
+                case "SE|", "SX|": if selectionIssue == nil { selectionIssue = "\(tag) \(value)" }
                 default: break
                 }
             }
         }
 
-        let chosen = choose(selection: selection, target: target)
+        // AppleScript's selection is empty whenever Finder is not frontmost,
+        // which is always the case while the HUD is up. Fall back to the
+        // accessibility tree, which sees the rows regardless of activation.
+        var usedAccessibility = false
+        if selection.isEmpty {
+            let ax = FinderAX.selection()
+            usedAccessibility = !ax.urls.isEmpty || !ax.names.isEmpty
+
+            // Rows without an AXURL are known by name only; they sit directly in
+            // the window's folder, so that is where the path comes from. On the
+            // desktop there is no window, and `insertion location` is what says
+            // which folder the icons belong to.
+            let folder = target.paths.compactMap(Bookmark.normalizedPath).first
+                ?? insertionPath.flatMap(Bookmark.normalizedPath)
+            let folderName = folder.map { ($0 as NSString).lastPathComponent }
+            for url in ax.urls {
+                if url.isFileURL {
+                    selection.paths.append(url.path)
+                } else {
+                    selection.urls.append(url.absoluteString)
+                }
+                raw.append("AS|\(url.absoluteString)")
+            }
+            for name in ax.names {
+                raw.append("AN|\(name)")
+                guard let folder else {
+                    selection.names.append(name)
+                    continue
+                }
+                let path = (folder as NSString).appendingPathComponent(name)
+                // Finder's sidebar highlights the folder the window is already
+                // showing. Read as a selection it is that folder's own name
+                // *inside itself*, which is not a real entry — and it would win
+                // over the actual row the user picked.
+                if name == folderName, !FileManager.default.fileExists(atPath: path) {
+                    raw.append("AXD|\(path)")
+                    continue
+                }
+                selection.paths.append(path)
+            }
+
+            // A candidate that is not on disk must not beat one that is: an
+            // unresolved row, or a stale path next to a real selection.
+            if selection.paths.count > 1 {
+                let onDisk = selection.paths.filter {
+                    Bookmark.normalizedPath($0).map {
+                        FileManager.default.fileExists(atPath: $0)
+                    } ?? false
+                }
+                if !onDisk.isEmpty, onDisk.count != selection.paths.count {
+                    raw.append("AXF|kept \(onDisk.count) of \(selection.paths.count) on disk")
+                    selection.paths = onDisk
+                }
+            }
+
+            // A pick in the sidebar (or Finder's own "current folder" row)
+            // points at the window's folder. When the file list has a selection
+            // too, that is the one the user chose, so drop the folder itself.
+            if let folder, selection.paths.count > 1 {
+                let named = selection.paths.filter {
+                    Bookmark.normalizedPath($0) != folder
+                }
+                if !named.isEmpty { selection.paths = named }
+            }
+
+            if !usedAccessibility {
+                raw.append("AX|no selected rows (scanned \(ax.scannedNodes) nodes)")
+            }
+            raw.append(contentsOf: ax.debug.map { "AXW|\($0)" })
+        }
+
+        let chosen = choose(selection: selection, target: target, insertionPath: insertionPath)
+        // The source string is what the log shows; say when the rows came from
+        // accessibility instead of AppleScript.
+        let chosenSource = usedAccessibility && chosen.source.hasPrefix("Finder selection")
+            ? "\(chosen.source) (accessibility)"
+            : chosen.source
         return Location(
             selection: selection,
             target: target,
             insertionPath: insertionPath,
             raw: raw,
             path: chosen.path,
-            source: chosen.source
+            source: chosenSource,
+            selectionCount: selectionCount,
+            selectionIssue: selectionIssue
         )
     }
 
@@ -135,7 +238,8 @@ enum FinderSelection {
     /// sidebar and a server picked in the server list work.
     private static func choose(
         selection: Items,
-        target: Items
+        target: Items,
+        insertionPath: String? = nil
     ) -> (path: String?, source: String) {
         let server = serverInfo(from: target)
 
@@ -192,6 +296,14 @@ enum FinderSelection {
         if let server,
            let url = networkShareURL(scheme: server.scheme, host: server.host, name: nil) {
             return (url, "server from the Finder window")
+        }
+
+        // 8. No window at all — the desktop is the active surface. Its
+        //    `insertion location` is the Desktop folder (or the folder shown
+        //    when Finder has no window).
+        if let insertionPath, let path = Bookmark.normalizedPath(insertionPath),
+           FileManager.default.fileExists(atPath: path) {
+            return (path, "Finder insertion location")
         }
 
         return (nil, "none")

@@ -100,10 +100,12 @@ final class BookmarkCoordinator {
         let location = FinderSelection.location()
         AppDelegate.log(
             String(
-                format: "Finder location: %@ [%@] (%.0f ms); raw=%@",
+                format: "Finder location: %@ [%@] (%.0f ms); selection=%d%@; raw=%@",
                 location.path ?? "<none>",
                 location.source,
                 Date().timeIntervalSince(started) * 1000,
+                location.selectionCount ?? -1,
+                location.selectionIssue.map { " issue=\($0)" } ?? "",
                 location.raw.isEmpty ? "<none>" : location.raw.joined(separator: " | ")
             )
         )

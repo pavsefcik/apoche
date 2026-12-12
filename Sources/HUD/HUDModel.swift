@@ -52,6 +52,12 @@ final class HUDModel: ObservableObject {
     /// Bumped whenever the search field of the visible face should take focus.
     @Published private(set) var focusGeneration = 0
 
+    /// Bumped when search mode ends. The face's field resigns on this, because
+    /// `makeFirstResponder(contentView)` alone left SwiftUI's focus state true
+    /// and the field took the keyboard back — which is why disarming used to
+    /// need two backspaces.
+    @Published private(set) var blurGeneration = 0
+
     let archicadInstalled: Bool
     let demoRows: Int?
 
@@ -74,8 +80,9 @@ final class HUDModel: ObservableObject {
         let installed = Archicad.isInstalled()
         self.archicadInstalled = installed
         let available = installed || demoRows != nil
-        if HUDSettings.restoreLastFace,
-           let raw = UserDefaults.standard.string(forKey: Self.modeDefaultsKey),
+        // The HUD reopens on the face it was last on: that is no longer a
+        // preference, so there is nothing to gate here.
+        if let raw = UserDefaults.standard.string(forKey: Self.modeDefaultsKey),
            let stored = Mode(rawValue: raw) {
             mode = (stored == .archicad && !available) ? .bookmarks : stored
         } else {
@@ -96,17 +103,17 @@ final class HUDModel: ObservableObject {
 
     // MARK: Dimensions
 
-    /// One width for every face. The footer's three rows are what set the
-    /// minimum (five keycap items in the middle row), so a 480 pt Archicad face
-    /// or a 600 pt list face was always grown to 640 by the content anyway —
-    /// which made the window jump in width *and* centre itself wrong.
-    var panelWidth: CGFloat { 640 }
+    /// One width for every face, and it never changes: 640 pt. The footer is
+    /// laid out to fit this width, so no face can ask for more, and the panel
+    /// never grows with its content or re-centres because of it.
+    static let width: CGFloat = 640
+    var panelWidth: CGFloat { Self.width }
 
     var archicadRows: Int { max(instances.count, 1) }
 
-    /// Header 43 + hairline 1 + content + footer 99 (three 33 pt rows: hints,
-    /// faces, Finder actions). Archicad content is 8 + 56·n + 8 with its 1 pt
-    /// separator folded into the top padding.
+    /// Header 43 + hairline 1 + content + the footer's three rows. Archicad
+    /// content is 8 + 56·n + 8 with its 1 pt separator folded into the top
+    /// padding.
     var contentHeight: CGFloat {
         guard !isEditorOpen, mode == .archicad else { return 480 }
         return 15 + 56 * CGFloat(archicadRows)
@@ -278,12 +285,18 @@ final class HUDModel: ObservableObject {
 
     // MARK: Search / delete state
 
-    var hasSearchText: Bool {
+    /// The Archicad face is an instance list, not a filterable list.
+    var canSearch: Bool { mode != .archicad }
+
+    var hasSearchText: Bool { !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    /// What the visible face's filter holds, for the self-test and the leader.
+    var searchText: String {
         switch mode {
-        case .archicad: return false
-        case .bookmarks: return bookmarks.isSearching
-        case .paths: return paths.isFiltering
-        case .copies: return copies.isFiltering
+        case .archicad: return ""
+        case .bookmarks: return bookmarks.query
+        case .paths: return paths.query
+        case .copies: return copies.query
         }
     }
 
@@ -323,6 +336,11 @@ final class HUDModel: ObservableObject {
         focusGeneration += 1
     }
 
+    /// Leaves search mode; the filter text stays (esc is what clears it).
+    func endSearchMode() {
+        blurGeneration += 1
+    }
+
     // MARK: Editor / S
 
     func showBookmarkEditor(initialPath: String, closeAfterSave: Bool = false) {
@@ -345,30 +363,24 @@ final class HUDModel: ObservableObject {
         requestFocus()
     }
 
+    /// `S` exists on the two faces that show a path worth bookmarking: the
+    /// Bookmarks face offers what Finder has selected (the same thing its
+    /// action-bar button does), Path History the selected entry. Archicad and
+    /// Copy History have no `S` — the footer has no key for it either — and
+    /// their copies keep using the row's own Bookmark action.
+    var canBookmarkSelection: Bool { mode == .bookmarks || mode == .paths }
+
     /// What `S` prefills, per SPEC §5.
     func saveBookmarkPath() -> String {
-        let coordinator = BookmarkCoordinator.shared
         switch mode {
-        case .archicad:
-            if instances.indices.contains(selection),
-               let document = Archicad.documentPath(pid: instances[selection].pid) {
-                return document
-            }
-            return coordinator.lastPickedPath ?? ""
-        case .bookmarks:
-            return bookmarks.suggestedPath
-        case .paths:
-            return paths.selected?.path ?? ""
-        case .copies:
-            guard let row = copies.selected else { return "" }
-            return coordinator.preferredNewBookmarkPath(forCopiedText: row.text)
-                ?? coordinator.clipboardBookmarkPath()
-                ?? coordinator.lastPickedPath
-                ?? ""
+        case .bookmarks: return bookmarks.suggestedPath
+        case .paths: return paths.selected?.path ?? ""
+        case .archicad, .copies: return ""
         }
     }
 
     func saveBookmark() {
+        guard canBookmarkSelection else { return }
         showBookmarkEditor(initialPath: saveBookmarkPath())
     }
 

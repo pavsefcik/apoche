@@ -118,7 +118,7 @@ func runSelfTest() -> Bool {
     let build = info["CFBundleVersion"] as? String ?? ""
 
     check("bundle id", bundleID == "com.pavel.apoche", bundleID)
-    check("version", version == "0.2.0" && build == "2", "\(version) (\(build))")
+    check("version", version == "0.2.1" && build == "3", "\(version) (\(build))")
 
     let bundlePath = Bundle.main.bundlePath
     let signature = runProcess("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundlePath])
@@ -229,7 +229,7 @@ func runSelfTest() -> Bool {
           "460 pt titled, closable, Continue gated on Accessibility")
     let settingsWindow = SettingsWindowController()
     check("settings window", settingsWindow.isConfigured(),
-          "520 pt titled, shortcuts + HUD + permissions + about")
+          "520 pt titled, shortcuts + opening + permissions + about")
 
     // One fixed Finder combination, one recordable HUD combination.
     check("finder shortcuts",
@@ -335,6 +335,9 @@ func runSelfTest() -> Bool {
             let dy = geometry.panel.midY - geometry.visible.midY
             check("centred \(mode.rawValue)", abs(dx) < 1 && abs(dy) < 1,
                   "\(Int(geometry.panel.width))x\(Int(geometry.panel.height)) at \(Int(geometry.panel.minX)),\(Int(geometry.panel.minY)) offset \(Int(dx)),\(Int(dy)) · visible \(Int(geometry.visible.width))x\(Int(geometry.visible.height)) pointer \(Int(geometry.pointer.x)),\(Int(geometry.pointer.y))")
+            // The width is fixed, so a face that wanted more cannot grow it.
+            check("fixed width \(mode.rawValue)", geometry.panel.width == 640,
+                  "\(Int(geometry.panel.width)) pt")
         }
 
         if let report = focusLater() {
@@ -345,14 +348,17 @@ func runSelfTest() -> Bool {
             check("focus \(mode.rawValue)", false, "panel missing")
         }
 
-        // The space leader: typing is armed by space, and the space is typed.
-        // The Archicad face has no filter, so there is nothing to arm there.
+        // The space leader: space arms the field and types nothing, a letter
+        // arms it with itself, and one backspace from the empty field leaves
+        // search mode again. The Archicad face has no filter, so there is
+        // nothing to arm there.
         guard mode != .archicad else {
             hud.hide(restoringFocus: true)
             RunLoop.main.run(until: Date().addingTimeInterval(0.3))
             continue
         }
-        hud.applySearchQuery("")
+        hud.resetSearchForTests()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         hud.performTestKeys(["space"])
         RunLoop.main.run(until: Date().addingTimeInterval(0.9))
         if let report = hud.focusReport() {
@@ -362,6 +368,51 @@ func runSelfTest() -> Bool {
         } else {
             check("search \(mode.rawValue)", false, "panel missing")
         }
+        let armed = hud.searchState()
+        check("leader silent \(mode.rawValue)",
+              armed.armed && armed.text.isEmpty,
+              "armed=\(armed.armed) text=\(armed.text.debugDescription)")
+
+        hud.performTestKeys(["backspace"])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        let backspaceDisarmed = hud.searchState()
+        check("backspace leaves search \(mode.rawValue)",
+              !backspaceDisarmed.armed,
+              "armed=\(backspaceDisarmed.armed) text=\(backspaceDisarmed.text.debugDescription)")
+
+        hud.performTestKeys(["d"])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.9))
+        let typed = hud.searchState()
+        check("letter starts search \(mode.rawValue)",
+              typed.armed && typed.text == "d",
+              "armed=\(typed.armed) text=\(typed.text.debugDescription)")
+
+        // The caret has to end up after the arming letter, so typing continues
+        // in the field rather than in front of it.
+        hud.performTestKeys(["b"])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        check("typing continues \(mode.rawValue)",
+              hud.searchState().text == "db",
+              "text=\(hud.searchState().text.debugDescription)")
+
+        // With text in the field backspace edits, and does not leave search mode.
+        hud.performTestKeys(["backspace"])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        let edited = hud.searchState()
+        check("backspace edits \(mode.rawValue)",
+              edited.armed && edited.text == "d",
+              "armed=\(edited.armed) text=\(edited.text.debugDescription)")
+
+        hud.performTestKeys(["tab"])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        let tabbed = hud.searchState().armed == false
+        check("tab cycles face \(mode.rawValue)", tabbed,
+              "face now \(hud.model.mode.rawValue), search armed=\(hud.searchState().armed)")
+
+        hud.performTestKeys(["right"])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        check("arrow cycles face \(mode.rawValue)", hud.searchState().armed == false,
+              "face now \(hud.model.mode.rawValue)")
 
         hud.hide(restoringFocus: true)
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
@@ -378,7 +429,7 @@ func runSelfTest() -> Bool {
 let arguments = CommandLine.arguments
 
 if arguments.contains("--version") {
-    print("Apoché 0.2.0 (2)")
+    print("Apoché 0.2.1 (3)")
     exit(0)
 }
 

@@ -264,10 +264,12 @@ enum FinderActuator {
 
 // MARK: - Finder accessibility
 
-/// Thin, read-only wrappers around Finder's accessibility tree. Only the parts
-/// needed to reach menu commands are here; the tree is small and queried on
-/// demand, never cached (Finder rebuilds its menus as windows come and go).
-private enum FinderAX {
+/// Thin, read-only wrappers around Finder's accessibility tree: the parts
+/// needed to reach menu commands, and the selection.
+///
+/// The tree is small and queried on demand, never cached (Finder rebuilds its
+/// menus and rows as windows come and go).
+enum FinderAX {
     static var application: AXUIElement? {
         guard let finder = NSWorkspace.shared.runningApplications.first(where: {
             $0.bundleIdentifier == "com.apple.finder"
@@ -339,6 +341,126 @@ private enum FinderAX {
         return items
     }
 
+    // MARK: Selection
+
+    /// What Finder's window has selected, read from the accessibility tree.
+    ///
+    /// AppleScript's `selection` comes back empty whenever Finder is not the
+    /// frontmost app — and the HUD is frontmost every single time the bookmark
+    /// editor asks — so the rows have to be read here instead. Rows normally
+    /// carry `AXURL`; when they do not, only the name is known and the caller
+    /// has to place it in the window's folder.
+    struct Selection {
+        var urls: [URL] = []
+        var names: [String] = []
+        var scannedNodes = 0
+        /// What the walk looked at, for the event log: `window|role|rows`.
+        var debug: [String] = []
+    }
+
+    static func selection() -> Selection {
+        var selection = Selection()
+        guard AXIsProcessTrusted(), let application else { return selection }
+        // A hung Finder must not stall the editor; the walk is bounded anyway.
+        AXUIElementSetMessagingTimeout(application, 1.0)
+
+        // The focused window first, then the others front to back. Finder keeps
+        // reporting the window it last had focus on, which is not necessarily
+        // the one the user is looking at behind the HUD.
+        var ordered: [AXUIElement] = []
+        if let focused = element(of: application, attribute: kAXFocusedWindowAttribute) {
+            ordered.append(focused)
+        }
+        for window in windows(of: application) where !ordered.contains(where: { CFEqual($0, window) }) {
+            ordered.append(window)
+        }
+
+        for window in ordered.prefix(3) {
+            walk(window, into: &selection)
+            if !selection.urls.isEmpty || !selection.names.isEmpty { break }
+        }
+
+        // The desktop is not one of Finder's windows: its icons hang off the
+        // application itself. Walking it last means a real window's selection
+        // always wins, while an item picked on the desktop is still found.
+        if selection.urls.isEmpty, selection.names.isEmpty {
+            walk(application, into: &selection, skippingMenuBar: true)
+        }
+        return selection
+    }
+
+    /// Collects the selected rows of one window. Containers are asked for
+    /// `AXSelectedRows` *and* `AXSelectedChildren`: Finder exposes the one on
+    /// list/outline views and the other on some browser and gallery views, and
+    /// which one appears depends on the view mode.
+    private static func walk(
+        _ window: AXUIElement,
+        into selection: inout Selection,
+        skippingMenuBar: Bool = false
+    ) {
+        let windowTitle = string(of: window, attribute: kAXTitleAttribute)
+            ?? string(of: window, attribute: kAXRoleAttribute)
+            ?? "?"
+        var queue: [(element: AXUIElement, depth: Int)] = [(window, 0)]
+
+        while !queue.isEmpty, selection.scannedNodes < 900 {
+            let (element, depth) = queue.removeFirst()
+            selection.scannedNodes += 1
+            guard depth <= 20 else { continue }
+
+            let role = string(of: element, attribute: kAXRoleAttribute) ?? ""
+            if role == "AXOutline" || role == "AXList" || role == "AXTable"
+                || role == "AXBrowser" || role == "AXGrid" {
+                var rows = elements(of: element, attribute: kAXSelectedRowsAttribute)
+                if rows.isEmpty {
+                    rows = elements(of: element, attribute: kAXSelectedChildrenAttribute)
+                }
+                if !rows.isEmpty {
+                    selection.debug.append("\(windowTitle)|\(role)|\(rows.count)")
+                }
+                for row in rows {
+                    if let url = url(of: row, attribute: kAXURLAttribute) {
+                        selection.urls.append(url)
+                    } else if let url = url(under: row) {
+                        // Finder's list rows keep the URL on a child, not on the
+                        // row itself.
+                        selection.urls.append(url)
+                    } else if let name = title(of: row) {
+                        selection.names.append(name)
+                    }
+                }
+            }
+
+            for child in elements(of: element, attribute: kAXChildrenAttribute) {
+                if skippingMenuBar,
+                   let role = string(of: child, attribute: kAXRoleAttribute),
+                   role == "AXMenuBar" {
+                    continue
+                }
+                queue.append((child, depth + 1))
+            }
+        }
+    }
+
+    /// A row's own title, or the first value in it (list rows carry their name
+    /// on a static-text cell, not on the row).
+    private static func title(of row: AXUIElement) -> String? {
+        if let title = string(of: row, attribute: kAXTitleAttribute), !title.isEmpty {
+            return title
+        }
+        var queue = elements(of: row, attribute: kAXChildrenAttribute)
+        var visited = 0
+        while !queue.isEmpty, visited < 24 {
+            let child = queue.removeFirst()
+            visited += 1
+            if let value = string(of: child, attribute: kAXValueAttribute), !value.isEmpty {
+                return value
+            }
+            queue.append(contentsOf: elements(of: child, attribute: kAXChildrenAttribute))
+        }
+        return nil
+    }
+
     // MARK: Attribute access
 
     private static func element(
@@ -391,6 +513,36 @@ private enum FinderAX {
             &value
         ) == .success else { return nil }
         return value as? NSNumber
+    }
+
+    /// The first `AXURL` anywhere under `element`, breadth first and with a
+    /// small node budget. Finder's list rows carry the URL on a cell, not on
+    /// the row.
+    private static func url(under element: AXUIElement) -> URL? {
+        var queue = elements(of: element, attribute: kAXChildrenAttribute)
+        var visited = 0
+        while !queue.isEmpty, visited < 24 {
+            let child = queue.removeFirst()
+            visited += 1
+            if let url = url(of: child, attribute: kAXURLAttribute) { return url }
+            queue.append(contentsOf: elements(of: child, attribute: kAXChildrenAttribute))
+        }
+        return nil
+    }
+
+    private static func url(
+        of element: AXUIElement,
+        attribute: String
+    ) -> URL? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(
+            element,
+            attribute as CFString,
+            &value
+        ) == .success, let value else { return nil }
+        if let url = value as? URL { return url }
+        if let string = value as? String { return URL(string: string) }
+        return nil
     }
 }
 

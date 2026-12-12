@@ -7,9 +7,11 @@ import SwiftUI
 struct BookmarksView: View {
     @ObservedObject var model: BookmarksPanelModel
     let focusGeneration: Int
+    let blurGeneration: Int
     let bodyHeight: CGFloat
 
     @FocusState private var searchFocused: Bool
+    @State private var focusTask: DispatchWorkItem?
 
     @State private var lastClickID: Bookmark.ID?
     @State private var lastClickAt = Date.distantPast
@@ -25,6 +27,9 @@ struct BookmarksView: View {
         }
         .onChange(of: focusGeneration) { _, _ in
             focusSearchField()
+        }
+        .onChange(of: blurGeneration) { _, _ in
+            blurSearchField()
         }
     }
 
@@ -229,9 +234,9 @@ struct BookmarksView: View {
                 Button {
                     model.presentEditor(existing: nil, initialPath: model.suggestedPath)
                 } label: {
-                    Label(L("Add"), systemImage: "plus")
+                    BookmarkActionLabel(title: L("Add from Finder"))
                 }
-                .help(L("Add Bookmark"))
+                .help(L("Add a bookmark for what Finder has selected (S)"))
                 .buttonStyle(PanelButtonStyle())
 
                 Button(L("Edit")) {
@@ -295,10 +300,21 @@ struct BookmarksView: View {
 
     private func focusSearchField() {
         // The panel becomes key only after it is on screen; focusing before
-        // that leaves the field unfocused and the first keystroke lost.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            searchFocused = true
-        }
+        // that leaves the field unfocused and the first keystroke lost. The
+        // task is kept so leaving search mode can cancel a pending focus.
+        focusTask?.cancel()
+        let task = DispatchWorkItem { searchFocused = true }
+        focusTask = task
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: task)
+    }
+
+    /// Leaving search mode must also clear SwiftUI's own focus state: telling
+    /// AppKit off the record let the field take the keyboard back, which made
+    /// disarming cost a second backspace.
+    private func blurSearchField() {
+        focusTask?.cancel()
+        focusTask = nil
+        searchFocused = false
     }
 }
 

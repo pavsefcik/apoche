@@ -11,7 +11,8 @@ cd "$(dirname "$0")/.."
 
 NAME="Apoche Local Signing"
 KEYCHAIN="$PWD/signing/Apoche.keychain-db"
-PASSWORD="apoche-local"
+# Keep in sync with build.sh, which unlocks the keychain before signing.
+PASSWORD="${APOCHE_SIGNING_PASSWORD:-apoche-local}"
 IMPORT_PASSWORD="apoche-import"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT

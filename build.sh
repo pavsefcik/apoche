@@ -58,6 +58,15 @@ if ! security find-identity -p codesigning 2>/dev/null | grep -q "$SIGN_NAME"; t
   ./scripts/setup-signing.sh
 fi
 
+# The keychain locks on sleep (`-l` in setup-signing.sh), and codesign then puts
+# up a "enter the keychain password" dialog that fails an unattended build with
+# errSecInternalComponent. Unlock it here every time; the password is the one
+# scripts/setup-signing.sh created, overridable for a keychain of your own.
+echo "==> Unlocking signing keychain"
+security unlock-keychain -p "${APOCHE_SIGNING_PASSWORD:-apoche-local}" \
+  "$PWD/signing/Apoche.keychain-db" >/dev/null 2>&1 \
+  || echo "    could not unlock signing/Apoche.keychain-db — if the password differs,\n    either set APOCHE_SIGNING_PASSWORD or run scripts/setup-signing.sh --reset"
+
 echo "==> Signing inside-out"
 codesign --force --sign "$SIGN_NAME" --entitlements "$SIGN_ENTITLEMENTS" "$APPEX"
 codesign --force --sign "$SIGN_NAME" "$APP"

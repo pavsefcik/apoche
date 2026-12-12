@@ -27,32 +27,47 @@ and no popovers.
 stable across rebuilds; ad-hoc signatures change on every build and TCC would
 see a different app each time.
 
+**Keychain password: `apoche-local`** (override with `APOCHE_SIGNING_PASSWORD`).
+The keychain locks when the Mac sleeps, and a locked keychain makes `codesign`
+put up a password dialog and fail an unattended build with
+`errSecInternalComponent` — so `./build.sh` unlocks it on every run. If the
+password is ever lost, `scripts/setup-signing.sh` recreates the identity under a
+new certificate; macOS then asks for Accessibility (and the other permissions)
+once more, because the app is signed by a new identity.
+
 ## Shortcuts
 
 | Key | Action |
 | --- | --- |
 | `⌘⌥A` | open / close the HUD (global) |
-| `space` | arm the search field (the space is typed, so `New York` works; backspace past the start leaves search mode) |
+| `space` | arm the search field (silent: nothing is typed — a space *inside* the query still types normally) |
 | `⌘F` | same, for anyone who does not know the leader |
 | `A` `B` `P` `C` | Archicad · Bookmarks · Path History · Copy History |
-| `⌘1`–`⌘4`, `⌃Tab` | the same faces, natively |
+| `⌘1`–`⌘4`, `⇥` | the same faces, natively |
+| `←` `→` | previous / next face while the panel is at rest (inside the search field they move the caret) |
 | `↑` `↓` | move selection |
 | `↩` | open / switch / commit |
 | `⌥↩` | open in the other container (new window ↔ new tab) |
-| `S` | save the current selection as a bookmark |
+| `S` | the action-bar button of the face you are on: `[S] Add from Finder` (Bookmarks) or `[S] Bookmark` (Path History) |
 | `1`–`9` | pick row n and open it |
 | `M` | Merge All Finders |
-| `R` | reload the current face |
+| `R` | reload the instance list (Archicad face only — the list faces track their stores live) |
+| `⌫` | from an empty search field, leave search mode (one press); with text, it just deletes a character |
 | `esc` | cancel editor, end delete mode, clear search, leave search mode, then close |
-| `⌥⌘C` | Copy Path in Finder (global, macOS's Copy as Pathname) |
-| `⇧⌘G` | Go to Folder (Finder's own) |
+| `⌥⌘C` | Finder's Copy as Pathname — listed for reference, Apoché does not register or run it |
+| `⇧⌘G` | Finder's Go to Folder — likewise Finder's own (no longer listed in the HUD) |
 
 **The panel is a list at rest.** Bare letters are commands only because the search
 field does not take the keyboard until `space` (or `⌘F`, or a click) arms it — so
-typing never switches faces, and switching faces never eats a keystroke.
+typing never switches faces, and switching faces never eats a keystroke. Arming is
+silent (no alert sound): the leader key is consumed by the key monitor instead of
+being left for AppKit to beep at. Any other printable key arms the field with
+itself, so typing a name works without knowing the leader.
 
-Copy Path is configurable in Settings; `⌘⌥A` is the HUD
-hot key. No other global hot keys are registered.
+`⌘⌥A` is the HUD hot key and the only global combination Apoché
+registers. `⌥⌘C` and `⇧⌘G` are Finder's own; the footer lists them so you can
+find them, and the HUD swallows them while it is open (silently — pressing them
+in the panel does nothing, and you press them in Finder once it closes).
 
 ## Permissions
 
@@ -99,7 +114,7 @@ untouched for rollback. The same copy can be re-run by hand with
 ## Test hooks
 
 ```sh
-build/Apoché.app/Contents/MacOS/Apoche --version        # Apoché 0.2.0 (2)
+build/Apoché.app/Contents/MacOS/Apoche --version        # Apoché 0.2.1 (3)
 build/Apoché.app/Contents/MacOS/Apoche --selftest       # bundle, signature, appex, data, HUD,
                                                         # hotkey, onboarding/permissions, migration
 build/Apoché.app/Contents/MacOS/Apoche --list           # running Archicad instances
@@ -139,10 +154,10 @@ focused. Escape steps back one level (editor → delete mode → filter → pane
 
 `Settings…` in the menu-bar menu and the HUD gear open the same window:
 
-- **HUD Shortcut** — record `⌘⌥A`; refuses Copy Path's combination and any
+- **Shortcuts** — record `⌘⌥A`; refuses Copy Path's combination and any
   combination another app already owns.
 - **Opening** — New window / New tab for folders opened from bookmarks and path
-  history, with the note that tabs need Accessibility.
+  history, on the right of its label; tabs need Accessibility.
 - **Bookmarks** — live counts with **Manage** (opens the Bookmarks face) and
   **Clear All** for the path and copy histories (confirmation required).
 - **About** — version, "Created by Pavel Šefčík" with a link to
@@ -150,9 +165,8 @@ focused. Escape steps back one level (editor → delete mode → filter → pane
 
 Permission rows are one line each: name, status and the button that fixes it —
 no explanatory paragraphs.
-- **HUD** — restore last face.
 - **Permissions** — the same live rows as onboarding.
-- **About** — app icon, `Apoché 0.2.0 (2)`, bundle id and the data folder.
+- **About** — app icon, `Apoché 0.2.1 (3)`, bundle id and the data folder.
 
 ## Layout
 

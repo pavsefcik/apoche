@@ -10,19 +10,16 @@ struct HUDView: View {
     @ObservedObject private var paths: PathsPanelModel
     @ObservedObject private var copies: CopiesPanelModel
     let onShowSettings: () -> Void
-    let onSaveBookmark: () -> Void
     let onCloseHUD: () -> Void
 
     init(model: HUDModel,
          onShowSettings: @escaping () -> Void,
-         onSaveBookmark: @escaping () -> Void,
          onCloseHUD: @escaping () -> Void) {
         self.model = model
         _bookmarks = ObservedObject(wrappedValue: model.bookmarks)
         _paths = ObservedObject(wrappedValue: model.paths)
         _copies = ObservedObject(wrappedValue: model.copies)
         self.onShowSettings = onShowSettings
-        self.onSaveBookmark = onSaveBookmark
         self.onCloseHUD = onCloseHUD
     }
 
@@ -37,12 +34,12 @@ struct HUDView: View {
                 .frame(height: model.contentHeight)
             HUDFooter(
                 model: model,
-                onSaveBookmark: onSaveBookmark,
                 onFinderAction: { FinderActuator.perform($0) }
             )
             .frame(height: HUDFooter.height)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .frame(width: HUDModel.width, alignment: .top)
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(VisualEffect(material: .hudWindow, blending: .behindWindow))
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
@@ -121,11 +118,11 @@ struct HUDView: View {
             case .archicad:
                 ArchicadView(model: model)
             case .bookmarks:
-                BookmarksView(model: model.bookmarks, focusGeneration: model.focusGeneration, bodyHeight: model.contentHeight)
+                BookmarksView(model: model.bookmarks, focusGeneration: model.focusGeneration, blurGeneration: model.blurGeneration, bodyHeight: model.contentHeight)
             case .paths:
-                PathsView(model: model.paths, focusGeneration: model.focusGeneration, bodyHeight: model.contentHeight)
+                PathsView(model: model.paths, focusGeneration: model.focusGeneration, blurGeneration: model.blurGeneration, bodyHeight: model.contentHeight)
             case .copies:
-                CopiesView(model: model.copies, focusGeneration: model.focusGeneration, bodyHeight: model.contentHeight)
+                CopiesView(model: model.copies, focusGeneration: model.focusGeneration, blurGeneration: model.blurGeneration, bodyHeight: model.contentHeight)
             }
         }
     }

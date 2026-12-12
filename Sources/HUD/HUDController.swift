@@ -109,6 +109,8 @@ final class HUDController: NSObject {
     func hide(restoringFocus: Bool) {
         guard isVisible else { return }
         isVisible = false
+        pendingSearchKeys.removeAll()
+        pendingKeyAttempts = 0
         memoryTimer?.invalidate()
         memoryTimer = nil
         stopSpotlightWatch()
@@ -165,6 +167,18 @@ final class HUDController: NSObject {
         model.applySearchQuery(text)
     }
 
+    /// `--press`/self-test helper: wipe the visible filter and leave search
+    /// mode, the way `esc` would from an empty field.
+    func resetSearchForTests() {
+        model.applySearchQuery("")
+        disarmSearch()
+    }
+
+    /// Self-test hook: is the filter armed, and what has it collected?
+    func searchState() -> (armed: Bool, text: String) {
+        (isSearching, model.searchText)
+    }
+
     /// `--press`: runs key tokens through the same policy the event monitor
     /// uses, so scripts can exercise faces and commands on a machine where
     /// synthetic OS keyboard events are not permitted.
@@ -186,7 +200,8 @@ final class HUDController: NSObject {
         "8": (28, "8"), "9": (25, "9"),
         "esc": (53, "\u{1B}"), "return": (36, "\r"), "space": (49, " "),
         "up": (126, "\u{F700}"), "down": (125, "\u{F701}"),
-        "tab": (48, "\t"),
+        "left": (123, "\u{F702}"), "right": (124, "\u{F703}"),
+        "tab": (48, "\t"), "backspace": (51, "\u{8}"), "d": (2, "d"),
     ]
 
     private func performTestKey(_ token: String) {
@@ -224,24 +239,24 @@ final class HUDController: NSObject {
         ) else { return }
 
         if !handleKeyDown(event) {
-            // The inline form owns this key; put it on the event queue so the
-            // form's default button / text field behaves as with a real press.
-            NSApp.postEvent(event, atStart: false)
+            // The inline form (or the armed search field) owns this key: hand it
+            // to the window directly, which routes it to the first responder the
+            // way a real key press would. Posting it to the event queue is not
+            // enough — a plain `RunLoop.run` in a scripted run never dequeues it.
+            panel.sendEvent(event)
         }
     }
 
     // MARK: Panel
 
-    /// The size the panel is asked for: the model's preference, but never
-    /// smaller than the SwiftUI tree's fitting size — AppKit would grow the
-    /// window to fit and leave the frame off-centre.
+    /// The size the panel is asked for: 640 pt wide, always, whatever the face
+    /// or the editor wants. The height follows the content, but never shrinks
+    /// below it — a window smaller than its SwiftUI tree would clip.
     private var targetSize: NSSize {
-        var size = NSSize(width: model.panelWidth, height: model.panelHeight)
+        var size = NSSize(width: HUDModel.width, height: model.panelHeight)
         if let hosting = panel?.contentView {
             hosting.layoutSubtreeIfNeeded()
-            let fitting = hosting.fittingSize
-            size.width = max(size.width, ceil(fitting.width))
-            size.height = max(size.height, ceil(fitting.height))
+            size.height = max(size.height, ceil(hosting.fittingSize.height))
         }
         return size
     }
@@ -266,7 +281,6 @@ final class HUDController: NSObject {
         let root = HUDView(
             model: model,
             onShowSettings: { [weak self] in self?.onShowSettings?() },
-            onSaveBookmark: { [weak self] in self?.model.saveBookmark() },
             onCloseHUD: { [weak self] in self?.hide(restoringFocus: false) }
         )
         let hosting = NSHostingView(rootView: root)
@@ -372,6 +386,11 @@ final class HUDController: NSObject {
         }
     }
 
+    /// Keys that armed the search with their own character, waiting for the
+    /// field to own the keyboard.
+    private var pendingSearchKeys: [NSEvent] = []
+    private var pendingKeyAttempts = 0
+
     private func removeKeyMonitor() {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
@@ -387,9 +406,14 @@ final class HUDController: NSObject {
 
     /// Returns true when the key was consumed by the HUD.
     ///
-    /// Command mode (at rest): space arms the search field and types its own
-    /// space, `A B P C S K M` are commands, `R` reloads, `⌘1…⌘4` switch face.
-    /// Search mode: everything types, except `↩`, the arrows and `esc`.
+    /// Command mode (at rest): space arms the search field and types nothing,
+    /// `A B P C S M R` are commands, `R` reloads, `⌘1…⌘4`, `⇥` and `← →` switch
+    /// face. Search mode: everything types, except `↩`, the arrows and `esc`.
+    ///
+    /// A consumed key is returned as `true`; a key let through reaches the
+    /// responder chain, and an *unhandled* `keyDown` there is what AppKit
+    /// answers with a beep. That beep is why arming is silent: the leader key
+    /// is swallowed here and inserted into the filter by hand.
     private func handleKeyDown(_ event: NSEvent) -> Bool {
         guard isVisible, let panel, event.window === panel || event.windowNumber == panel.windowNumber else { return false }
 
@@ -410,12 +434,18 @@ final class HUDController: NSObject {
 
         // ⌘F is the standard way in, for anyone who does not know the leader.
         if command, !option, !control, event.keyCode == 3 {
-            model.requestFocus()
+            armSearch()
             return true
         }
 
-        if control, !command, !option, event.keyCode == 48 {
+        // ⇥ / ⇧⇥ switch face. At rest ← → do the same; inside the field they
+        // still belong to the caret.
+        if event.keyCode == 48, !command, !option {
             cycleMode(by: shift ? -1 : 1)
+            return true
+        }
+        if !isSearching, !command, !control, !option, event.keyCode == 123 || event.keyCode == 124 {
+            cycleMode(by: event.keyCode == 123 ? -1 : 1)
             return true
         }
 
@@ -424,13 +454,38 @@ final class HUDController: NSObject {
             return true
         }
 
-        // Space arms the field and is typed into it, so "New York" keeps its
-        // space instead of turning into "NewYork". Matching trims it away.
-        if !isSearching, event.keyCode == 49, !command, !control {
-            model.requestFocus()
-            return false
+        // Space arms the field and is not typed: the leader is a key command,
+        // not the first character of the filter (matching trims a space away
+        // anyway, so typing it only ever showed up as a stray gap).
+        if !isSearching, event.keyCode == 49, !command, !control, !option {
+            armSearch()
+            return true
         }
 
+        // Finder's own combinations, listed in the footer for reference. The
+        // HUD does not run them: consume the key so the panel stays silent
+        // instead of beeping at a command that belongs to Finder.
+        if command, !control, event.keyCode == 8, option, !shift { return true }   // ⌥⌘C
+        if command, !control, event.keyCode == 5, shift, !option { return true }   // ⇧⌘G
+
+        // Backspace: at rest it does nothing, in an empty field it leaves search
+        // mode, with text the field edits itself. Never a second press to
+        // disarm, never a beep for the key AppKit has nothing to delete for.
+        // Handled before the letter table: backspace's own character is a
+        // control character, so it would otherwise fall through as "not
+        // printable" and be left to the responder chain — which beeps.
+        if event.keyCode == 51, !command, !control, !option {
+            guard isSearching else { return true }
+            guard !model.hasSearchText else { return false }
+            disarmSearch()
+            return true
+        }
+
+        // The letter table only answers to letters and digits. Everything else
+        // that is not printable has to fall through to the keyCode switch
+        // below: arrows, Return, Home/End and the function keys all arrive with
+        // a single `charactersIgnoringModifiers` character as well, and
+        // returning early here is what left the arrows dead.
         if !isSearching, !command, !control, !option {
             if let characters = event.charactersIgnoringModifiers?.lowercased(), characters.count == 1 {
                 switch characters {
@@ -438,28 +493,39 @@ final class HUDController: NSObject {
                 case "b": selectMode(.bookmarks); return true
                 case "p": selectMode(.paths); return true
                 case "c": selectMode(.copies); return true
-                case "s": model.saveBookmark(); return true
+                // `S` belongs to the two faces that hold a path worth saving.
+                // On Archicad and Copy History the letter is just a letter, so
+                // it falls through to the search below.
+                case "s" where model.canBookmarkSelection: model.saveBookmark(); return true
                 case "m": FinderActuator.perform(.mergeWindows); return true
-                case "r": reloadCurrentFace(); return true
+                // `R` reloads the instance list, and only that: the three list
+                // faces track their stores live, so a reload there could only
+                // throw the filter away.
+                case "r" where model.mode == .archicad: reloadCurrentFace(); return true
                 case "1", "2", "3", "4", "5", "6", "7", "8", "9":
                     model.selectAndCommit(Int(characters)! - 1)
                     return true
                 default:
                     // Any other printable key starts a search with itself, so
                     // typing a folder name works without knowing the leader.
-                    if let scalar = characters.unicodeScalars.first,
-                       !CharacterSet.controlCharacters.contains(scalar) {
-                        model.requestFocus()
-                        return false
+                    // It is swallowed here and re-delivered once the field owns
+                    // the keyboard: forwarded too early it would beep, and
+                    // inserted by hand the field would select the text on focus
+                    // and the next letter would replace it.
+                    if let typed = event.characters, Self.isPrintable(typed) {
+                        if model.canSearch {
+                            pendingSearchKeys.append(event)
+                            armSearch()
+                            forwardPendingSearchKeys()
+                        }
+                        // A printable key on a face without a filter is still
+                        // ours to swallow: leaving it to the responder chain
+                        // would only beep.
+                        return true
                     }
+                    // Not a character: let the keyCode switch have it.
                 }
             }
-        }
-
-        // Backspace on an empty filter returns to command mode.
-        if isSearching, event.keyCode == 51, !model.hasSearchText {
-            panel.makeFirstResponder(panel.contentView)
-            return true
         }
 
         switch event.keyCode {
@@ -491,6 +557,56 @@ final class HUDController: NSObject {
             return
         }
         model.selectMode(mode, force: true)
+    }
+
+    /// Puts the caret in the active face's filter, which is also what turns a
+    /// bare letter from a command back into a character.
+    private func armSearch() {
+        guard model.canSearch else { return }
+        model.requestFocus()
+    }
+
+    /// Leaves search mode in one press: the field gives the keyboard back and
+    /// the panel is a list again.
+    private func disarmSearch() {
+        pendingSearchKeys.removeAll()
+        pendingKeyAttempts = 0
+        model.endSearchMode()
+        if let contentView = panel?.contentView {
+            panel?.makeFirstResponder(contentView)
+        }
+    }
+
+    /// The field only owns the keyboard a run-loop pass after `armSearch()`.
+    /// Poll for that instead of guessing a delay, then hand the keys over: the
+    /// window routes them to the field editor, so they type, move the caret and
+    /// honour IME exactly like a key the field had received itself.
+    private func forwardPendingSearchKeys() {
+        guard !pendingSearchKeys.isEmpty else { return }
+        pendingKeyAttempts += 1
+        guard isSearching || pendingKeyAttempts > 8 else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                Task { @MainActor in self?.forwardPendingSearchKeys() }
+            }
+            return
+        }
+
+        let keys = pendingSearchKeys
+        pendingSearchKeys.removeAll()
+        pendingKeyAttempts = 0
+        // The field never took the keyboard: drop the keys rather than beep at
+        // a responder that cannot use them.
+        guard isSearching, let panel else { return }
+        for key in keys { panel.sendEvent(key) }
+    }
+
+    /// Printable text, not a function key or a control character: those would
+    /// turn into a stray glyph in the filter.
+    private static func isPrintable(_ text: String) -> Bool {
+        guard let scalar = text.unicodeScalars.first else { return false }
+        if CharacterSet.controlCharacters.contains(scalar) { return false }
+        // U+F700–U+F8FF is AppKit's own function-key range.
+        return !(0xF700...0xF8FF).contains(scalar.value)
     }
 
     /// ⌘1–⌘4 on the number row, mapped to the face at that position.
@@ -525,11 +641,10 @@ final class HUDController: NSObject {
             return
         }
         if isSearching {
-            // Back to command mode. No requestFocus() here: it would schedule
-            // the field to grab the keyboard again 50 ms later.
-            if let contentView = panel?.contentView {
-                panel?.makeFirstResponder(contentView)
-            }
+            // Back to command mode. `disarmSearch` tells the SwiftUI field to
+            // resign too, so it cannot grab the keyboard back on the next
+            // layout pass — that is what used to need a second backspace.
+            disarmSearch()
             return
         }
         hide(restoringFocus: true)

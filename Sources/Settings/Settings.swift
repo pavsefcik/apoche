@@ -85,22 +85,13 @@ struct KeyCombo: Codable, Equatable {
 /// User-facing HUD preferences from the Settings window. Defaults are also the
 /// values a fresh install gets when the keys are absent.
 enum HUDSettings {
-    static let restoreLastFaceKey = "apoche.restoreLastFace"
     static let memoryRefreshKey = "apoche.memoryRefreshInterval"
 
     static let refreshIntervals: [Double] = [1, 2, 5, 10]
 
-    static var restoreLastFace: Bool {
-        UserDefaults.standard.object(forKey: restoreLastFaceKey) as? Bool ?? true
-    }
-
     static var memoryRefreshInterval: Double {
         let stored = UserDefaults.standard.double(forKey: memoryRefreshKey)
         return refreshIntervals.contains(stored) ? stored : 2
-    }
-
-    static func setRestoreLastFace(_ value: Bool) {
-        UserDefaults.standard.set(value, forKey: restoreLastFaceKey)
     }
 
     static func setMemoryRefreshInterval(_ value: Double) {

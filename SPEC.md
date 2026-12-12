@@ -13,7 +13,7 @@ when this file is silent, the two source repos are the reference.
 | | |
 | --- | --- |
 | Display name | **Apoché** (accent kept in every user-visible string) |
-| Version | **0.2.0** (`CFBundleShortVersionString`), build 2 |
+| Version | **0.2.1** (`CFBundleShortVersionString`), build 3 |
 | Deployment floor | **macOS 26.0** (`-target arm64-apple-macos26.0`) |
 | Build | `swiftc` + scripts only — **no `.xcodeproj`, no `xcodebuild`** |
 | Swift language mode | `-swift-version 5` (ports 9k lines of existing code; do not migrate to 6 now) |
@@ -96,34 +96,47 @@ SwiftUI root over `VisualEffect(material: .hudWindow, blending: .behindWindow)`,
 `clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))`,
 `strokeBorder(Color.white.opacity(0.12), lineWidth: 1)`.
 
-Dimensions: Archicad face **480 × (43 + 8 + 56·n + 8 + 66)**, all other faces **600 × (43 + 1 + 480 + 66)**.
-Panel re-centres on the screen under the pointer. **Width is 640 for every face** (and the position is computed from the size actually applied, never from a
-preference the content might override) — the
-footer's minimum is what decides it, and a varying width made the window jump and centre wrong. The size is applied in one step and
+Dimensions: **width is 640 for every face, fixed** — `HUDModel.width` is a constant and the
+window is never grown to fit its content, so a face or the inline editor can neither widen it
+nor knock it off centre. The SwiftUI root is framed to that width, so the content has to fit it.
+Heights: Archicad **43 + 1 + (15 + 56·n) + 83**, the other faces **43 + 1 + 480 + 83**.
+Panel re-centres on the screen under the pointer, from the size actually applied. The size is applied in one step and
 **never animated**: interpolating the window while the SwiftUI tree re-lays out was read as the
 layout jumping on every face switch. `show()` sizes the panel before it is ordered in.
 
 ```
-┌──────────────────────────────────────────────┐
-│ ⧉ Apoché                    4 instances ⌘⌥A ⚙ │ 43 pt
-├──────────────────────────────────────────────┤
-│ content                                      │
-├──────────────────────────────────────────────┤
-│ ↑↓ Select ↩ Open 1–9 Direct esc Close        R │ 26 pt
-│ A ArchiCAD B Bookmarks P Path History C Copies │ 26 pt
-│ ⌥⌘C Copy Path ⇧⌘G Go to Folder M Merge         │ 26 pt   (no rule between the rows)
-└──────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────┐
+│ ⧉ Apoché                          4 instances   ⌘⌥A   ⚙        │ 43 pt
+├────────────────────────────────────────────────────────────────┤
+│ content                                                        │
+├────────────────────────────────────────────────────────────────┤
+│ ↑↓ Select  ↩ Open  1–9 Direct  esc Close  ⌥⌘C Copy Path in Finder  … R Reload │ 26 pt
+│ A ArchiCAD  B Bookmarks  P Path History  C Copy History  … M Merge All Finder Windows │ 26 pt
+│                                                                │ 5 pt inset
+└────────────────────────────────────────────────────────────────┘
 ```
 
 Header: stack glyph 12 pt semibold secondary, "Apoché" 13 pt semibold, trailing context text
 11 pt secondary (`n instances` / result count), `⌘⌥A` 11 pt rounded tertiary, gear button.
 
-All three rows use one alignment rule: a keycap in a fixed 44 pt column, then a label, centred
-in a 26 pt row, one spacing value; `HUDFooter.height` (78) is three of those rows. The active
-face lights its letter in the accent colour (with a glow) instead of drawing a dot. Row 1 is hints only. Row 2 and row 3 are **buttons** styled
-like the key caps, the active face highlighted with `.primary` + accent dot; `⌘1` is only
-rendered when Archicad is installed (see §7). `HUDFooter.height` (99) is the single source for
-the footer's height — `HUDModel.panelHeight` adds it.
+The footer is **two rows**, no third. Both use one alignment rule: a keycap in a fixed 38 pt
+column, then a label, centred in a 26 pt row; `HUDFooter.height` is two of those rows plus
+`HUDFooter.bottomInset` (5 pt of breathing room under the last row) = 57. Nothing may be
+inserted below the rows: the inset is part of the height the window is sized from.
+
+- **Row 1** is hints: `↑↓ Select`, `↩ Open`, `1–9 Direct`, `esc Close`, then `⌥⌘C Copy Path in
+  Finder` (Finder's own command: listed, never run, never registered). Right-aligned on the
+  Archicad face alone: `R Reload`.
+- **Row 2** is buttons: the four faces, then right-aligned `M` Merge All Finder Windows — a HUD
+  command, so next to the faces because it acts on what they list. No Save key: `S` lives in the
+  action bar of the two faces that use it, and the active face lights its letter in the accent
+  colour.
+- The 640 pt width is a hard budget, and row 2 is the tight one: 38 pt keycaps and 6 pt spacing
+  are what let `Merge All Finder Windows` fit at full size (≈631 + 6 pt spacer). Labels carry
+  `minimumScaleFactor(0.85)` as a net for longer localisations, not as the default look.
+- `⇧⌘G Go to Folder` is not in the footer: it is Finder's, and it has no row to live in.
+
+`HUDFooter.height` is the single source for the footer's height — `HUDModel.panelHeight` adds it.
 
 ### Modes
 
@@ -136,29 +149,41 @@ If `lastMode == .archicad` and Archicad is not installed → fall back to `.book
 
 ### Keys
 
-Every command carries a modifier. Each face is a search field first, so a bare key has to stay
-a character or typing a bookmark name would switch faces on the way — the earlier
-single-letter commands (`A B P C S`, `j k r`, `1–9`) are **gone**.
+The panel is a list at rest and a search field only after `space` (or `⌘F`, or a click) arms
+it. That is what lets bare letters be commands without eating a keystroke: nothing is typed
+until the field is armed, and switching faces never deletes what you typed.
+
+Arming and leaving search mode are **silent**: a key that the HUD consumes is swallowed by the
+local key monitor, and one it lets through must be handled by the responder chain — an
+unhandled `keyDown` is what AppKit answers with the alert sound. Hence `space` and the arming
+letter are consumed (and the letter re-delivered to the field once it owns the keyboard),
+backspace at rest is consumed, and `⌫` from an empty field disarms in **one** press.
 
 | Key | Action |
 | --- | --- |
 | `⌘⌥A` (global) | open HUD / close if open |
+| `space` / `⌘F` | arm the search field (nothing is typed; a click on the field arms it too) |
+| `A` `B` `P` `C` | faces, only while the field is not armed |
+| `S` | save bookmark — only on the Bookmarks and Path History faces (§5) |
+| `M` `1–9` | merge Finders, pick row n |
+| `R` | reload the instance list — Archicad face only |
 | `↑ ↓` / `fn`-arrows | move selection |
+| `← →` | previous / next face at rest; caret inside the field |
+| `⌘1…⌘4`, `⇥` / `⇧⇥` | switch face (like a Settings tab), in either mode |
+| `⌫` | from an empty field, leave search mode; with text, delete a character |
 | `↩` | open / switch / commit |
-| `⌘1…⌘4` | switch face (like a Settings tab) |
-| `⌃Tab` / `⌃⇧Tab` | next / previous face |
 | `⌘C` | copy the selected path, staying in the panel |
 | `⌘S` | Save as Bookmark (§5) |
 | `⌘R` | reload the current face |
-| `⌃⌥⌘C` | Copy Path in Finder (also the global hot key) |
-| `⇧⌘G` | Go to Path in Finder |
+| `⌥⌘C` | Copy Path in Finder — Finder's own Copy as Pathname, listed only |
+| `⇧⌘G` | Go to Path in Finder — Finder's own, listed only |
 | `⌃⌘M` | Merge All Finders |
-| `esc` | inline editor cancel, else delete-mode end, else clear search if non-empty, else close HUD |
+| `esc` | inline editor cancel, else delete-mode end, else clear search if non-empty, else leave search mode, else close HUD |
 
-`⌘1…⌘4` and `⌘R`/`⌘S` are intercepted by the local key monitor, so they work while the search
-field has focus. The three Finder commands are panel actions: they run `FinderActuator` against
-the real Finder, never from a registered hot key of their own — the only global combos are
-`⌘⌥A` and Copy Path.
+`⌘1…⌘4`, `⇥` and `⌘R`/`⌘S` are intercepted by the local key monitor, so they work while the
+search field has focus. The HUD runs exactly one Finder command of its own (`M`, Merge All
+Finders); `⌥⌘C` and `⇧⌘G` are Finder's, shown in the footer but neither registered globally nor
+run from the panel. The only global combination Apoché registers is `⌘⌥A`.
 
 ### Behaviour
 
@@ -181,7 +206,7 @@ mode-nav buttons are replaced by the HUD mode bar, so drop `ModeNavButtons`.
    multi-select, open. Port `QuickPanelModel` + `BookmarkStore` + `BookmarkEditorView` +
    `BookmarkRanker` unchanged, minus popover plumbing.
 2. **Path History** — `HistoryStore` + `HistoryPanelModel` + `HistoryPanelView`.
-   Filter, Copy, Open, + Bookmark, Delete, Clear All.
+   Filter, Copy, Open, `[S] Bookmark`, Delete, Clear All.
 3. **Copy History** — `CopyHistoryStore` + `CopyHistoryPanelModel` + `CopyHistoryPanelView`.
    Colour/NCS/RAL swatches, tooltips, right-click actions.
 4. **ArchiCAD** — see §7.
@@ -190,17 +215,25 @@ Search field: focused on open for faces 1–3; not present on the Archicad face.
 
 ---
 
-## 5. `S` — Save as Bookmark
+## 5. `S` — Bookmark
 
-Opens the inline `BookmarkEditorView` **inside the HUD** (does not close the HUD after save;
-returns to the list with the new row selected and focused). Prefill:
+`S` exists on exactly two faces: the ones that hold a path worth bookmarking. It opens the
+inline `BookmarkEditorView` **inside the HUD** (does not close the HUD after save; returns to
+the list with the new row selected and focused). Prefill:
 
-| Face | Prefill order |
+| Face | Prefill |
 | --- | --- |
-| Bookmarks | Finder selection (only when the app before the HUD was Finder) → last picked path → clipboard path |
-| Paths | selected row's path |
-| Copies | selected row if every line is a path → clipboard path → last picked path |
-| Archicad | AX-exposed document path of the selected instance → last picked path |
+| Bookmarks | Finder selection (only when the app before the HUD was Finder) → last picked path → clipboard path — the same as its `[S] Add from Finder` button |
+| Paths | the selected row's path — the same as its `[S] Bookmark` button |
+
+Archicad and Copy History have **no** `S`: the footer carries no key for it, and bookmarking a
+copy stays the row's own Bookmark action. There, `s` is an ordinary character that arms the
+search.
+
+Both faces draw the shortcut inside their action-bar button, with their own words — `[S] Add
+from Finder` and `[S] Bookmark`, one shared `BookmarkActionLabel` and no `+` glyph — so the key
+is discoverable exactly where it acts, and says what it does there, instead of in a footer row
+that would have to mean four different things.
 
 Reuse `BookmarkCoordinator.preferredNewBookmarkPath` instead of re-implementing the chain.
 
@@ -261,9 +294,11 @@ Connect to Server. Renames: module `ApocheFinderSync`, `NSExtensionPrincipalClas
 URL scheme `apoche`, URL host names rebased. The extension bundles its own `Localized.swift`
 (two `L` symbols cannot share one module).
 
-**One** global Finder shortcut remains: `⌥⌘C` (Copy Path, macOS's own Copy as Pathname),
-registered by `AppDelegate`, not configurable, listed in the HUD footer. `⇧⌥⌘G` and `⌃⌘M` are
-gone as registrations — Go to Path is Finder's own `⇧⌘G`, Merge is the panel command `M`.
+**No** global Finder shortcut is registered: `⌥⌘C` (Copy Path, macOS's own Copy as Pathname)
+and `⇧⌘G` are Finder's, and the footer only lists them. Registering `⌥⌘C` globally stole it from
+every other app (Archicad has its own `⌥⌘C`) and was redundant — `PasteboardWatcher` already
+records Finder's copy, so copy and path history stay complete without it. Merge stays the panel
+command `M`.
 
 `ShortcutConfig`/`ShortcutStore` now carry only Copy Path; `shortcuts.json`
 moves to `~/Library/Application Support/Apoché/shortcuts.json`.
@@ -319,7 +354,7 @@ a permission line from a shell-spawned run.
 | Flag | Effect |
 | --- | --- |
 | `--list` | print one line per running Archicad instance, exit 0 |
-| `--version` | print `Apoché 0.2.0 (2)`, exit 0 |
+| `--version` | print `Apoché 0.2.1 (3)`, exit 0 |
 | `--show <mode>` | implemented from M1 on. launch, open the HUD in `archicad\|bookmarks\|paths\|copies`, keep running |
 | `--demo-rows <n>` | with `--show archicad`: render `n` synthetic instances (layout QA only) |
 | `--menu-selftest` | print every Finder context-menu item the extension contributes |
@@ -344,7 +379,7 @@ Exit non-zero if any step fails. It must run unattended and be re-runnable.
 | Row shape | List rows: radius 7, 10 pt horizontal / 6 pt vertical insets, accent 22% fill plus a 3 pt leading bar (28 pt high, 3 pt inset). Archicad rows: radius 10, 10 pt horizontal inset, 52 pt high, same accent fill and 3 pt leading bar |
 | Numbers | SF rounded semibold 11, 22×22 circle |
 | Header | 43 pt, title 13 semibold, meta 11 secondary |
-| Footer | 2 × 33 pt, 10.5 pt labels, key caps 10 semibold rounded on `primary.opacity(0.08)`, radius 4 |
+| Footer | 2 × 26 pt rows + 5 pt bottom inset (57), 10.5 pt labels, key caps 10 semibold rounded on `primary.opacity(0.08)`, radius 4, 38 pt keycap column |
 | Accent | system accent; Archicad "currently front" dot = green |
 
 No new colours, gradients, or decorative chrome. The HUD must read as one app, not four tabs

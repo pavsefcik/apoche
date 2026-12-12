@@ -13,7 +13,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let settingsWindow = SettingsWindowController()
     private var statusItem: NSStatusItem?
     private var hotKey: GlobalHotKey?
-    private var copyPathHotKey: GlobalHotKey?
     private var keyTapTimer: Timer?
     private var launchComplete = false
     private var pendingURLs: [String] = []
@@ -42,7 +41,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
         installStatusItem()
         registerHotKey()
-        registerFinderHotKey()
         startSearchKeyTap()
 
         launchComplete = true
@@ -244,41 +242,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// Re-registers the global combinations after Settings changed one. Carbon
+    /// Re-registers the global combination after Settings changed it. Carbon
     /// has no "change" call: the old hot key must be released first.
     func reloadHotKeys() {
         hotKey = nil
-        copyPathHotKey = nil
         registerHotKey()
-        registerFinderHotKey()
-        Self.log("hot keys reloaded: HUD \(Settings.shared.launcher.display), Copy Path \(ShortcutSettings.copyPath.display)")
+        Self.log("hot key reloaded: HUD \(Settings.shared.launcher.display)")
     }
 
-    /// While a recorder is listening, the registered combinations must not fire
+    /// While a recorder is listening, the registered combination must not fire
     /// for the keys being pressed.
     func suspendHotKeys() {
         hotKey = nil
-        copyPathHotKey = nil
     }
 
     func resumeHotKeys() {
         registerHotKey()
-        registerFinderHotKey()
-    }
-
-    /// Copy Path: the one Finder command Apoché still owns a global combination
-    /// for. Fixed, not user-editable — Settings records only the HUD launcher.
-    private func registerFinderHotKey() {
-        let combo = KeyCombo(
-            keyCode: ShortcutSettings.copyPath.keyCode,
-            carbonModifiers: ShortcutSettings.copyPath.modifiers
-        )
-        copyPathHotKey = GlobalHotKey(combo: combo) {
-            Task { @MainActor in FinderActuator.perform(.copyPath) }
-        }
-        if copyPathHotKey?.isRegistered == false {
-            Self.log("Copy Path \(ShortcutSettings.copyPath.display) is already taken by another app")
-        }
     }
 
     private func startSearchKeyTap() {

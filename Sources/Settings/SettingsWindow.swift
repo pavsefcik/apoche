@@ -14,14 +14,11 @@ struct SettingsView: View {
     @StateObject private var permissions = OnboardingModel()
     @State private var launcher = Settings.shared.launcher
 
-    @State private var restoreLastFace = HUDSettings.restoreLastFace
-    @State private var refreshInterval = HUDSettings.memoryRefreshInterval
     @State private var openMode = OpenPreference.mode
-    @State private var loginItemError: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            SettingsCard(title: "HUD Shortcut") {
+            SettingsCard(title: "Shortcuts") {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
                         Text("Open the HUD")
@@ -34,27 +31,11 @@ struct SettingsView: View {
                 }
             }
 
-            SettingsCard(title: "HUD") {
-                VStack(alignment: .leading, spacing: 8) {
-                    Toggle("Restore the last face", isOn: $restoreLastFace)
-                        .toggleStyle(.switch)
-                        .controlSize(.small)
-                        .onChange(of: restoreLastFace) { _, value in
-                            HUDSettings.setRestoreLastFace(value)
-                            onSettingsChanged()
-                        }
-                    if let loginItemError {
-                        Text(loginItemError)
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(.red)
-                    }
-                }
-            }
-
             SettingsCard(title: "Opening") {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Open folders from bookmarks and path history in")
+                HStack(spacing: 12) {
+                    Text("Open folders in")
                         .font(.system(size: 12))
+                    Spacer(minLength: 8)
                     Picker("", selection: $openMode) {
                         ForEach(OpenMode.allCases) { mode in
                             Text(mode.title).tag(mode)
@@ -164,24 +145,10 @@ struct SettingsView: View {
         }
     }
 
+    /// Clearing a history is not destructive to anything but the history, so it
+    /// happens on the click: a confirmation sheet for "throw away my clipboard
+    /// log" only taught people to dismiss it.
     private func clear(_ kind: DataKind) {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: "Delete")
-        alert.addButton(withTitle: "Cancel")
-        switch kind {
-        case .bookmarks:
-            alert.messageText = "Delete all bookmarks?"
-            alert.informativeText = "\(count(for: .bookmarks)) entries. The files themselves are not touched."
-        case .paths:
-            alert.messageText = "Clear the path history?"
-            alert.informativeText = "\(count(for: .paths)) entries."
-        case .copies:
-            alert.messageText = "Clear the copy history?"
-            alert.informativeText = "\(count(for: .copies)) entries."
-        }
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-
         switch kind {
         case .bookmarks: try? BookmarkStore.shared.clearAll()
         case .paths: HistoryStore.shared.clear()
@@ -198,8 +165,6 @@ struct SettingsView: View {
 
     private func refresh() {
         permissions.refresh()
-        restoreLastFace = HUDSettings.restoreLastFace
-        refreshInterval = HUDSettings.memoryRefreshInterval
         openMode = OpenPreference.mode
         launcher = Settings.shared.launcher
     }

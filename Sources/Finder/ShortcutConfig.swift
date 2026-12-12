@@ -2,13 +2,13 @@ import AppKit
 import Carbon.HIToolbox
 import Foundation
 
-/// The shortcut Apoché registers for Copy Path.
+/// The shortcut Finder uses for Copy Path.
 ///
-/// One fixed combination: `⌥⌘C`, macOS's own Copy as Pathname. It is not
-/// configurable any more — the Settings window records only the HUD launcher —
-/// so the old `shortcuts.json`, the recorder and the distributed-notification
-/// cache between app and extension are gone with it. The extension still shows
-/// the combination in its context menu, which is why this type stays shared.
+/// `⌥⌘C` is macOS's own *Copy as Pathname*, so Apoché neither registers it
+/// globally nor runs it from the HUD: the footer only lists it, and Finder runs
+/// it. The extension still shows the combination in its context menu, which is
+/// why this type stays shared. Not configurable — Settings records only the
+/// HUD launcher.
 struct Shortcut: Codable, Equatable {
     var keyCode: UInt32
     var modifiers: UInt32
@@ -34,7 +34,9 @@ struct Shortcut: Codable, Equatable {
 }
 
 enum ShortcutSettings {
-    /// Registered globally, shown in the HUD footer's Finder row.
+    /// Finder's own, shown in the footer and in the extension's menu. Apoché
+    /// does not register it globally (it used to, and that stole the
+    /// combination from every app, Archicad included).
     static let copyPath = Shortcut(
         keyCode: UInt32(kVK_ANSI_C),
         modifiers: UInt32(cmdKey | optionKey),

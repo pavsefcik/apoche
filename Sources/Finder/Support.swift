@@ -136,6 +136,32 @@ struct SearchField: View {
     }
 }
 
+/// `[S] Add from Finder` / `[S] Bookmark` — the action-bar button of the two
+/// faces where `S` acts.
+///
+/// Same key cap in the same place, different words: the key does not mean the
+/// same thing on both faces (Bookmarks offers what Finder has selected, Path
+/// History the selected row), so the label says which. No `+` glyph — the key
+/// cap is the only ornament, and `+` read as "add another" on a face that also
+/// has `+`-less actions next to it.
+struct BookmarkActionLabel: View {
+    let title: String
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Text("S")
+                .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                .frame(width: 14, height: 14)
+                .background(
+                    RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                        .fill(Color.primary.opacity(0.10))
+                )
+
+            Text(title)
+        }
+    }
+}
+
 /// Small transient confirmation shown over a panel after Copy. It never takes
 /// clicks: the list stays usable while the message fades away.
 struct CopyConfirmationToast: View {
