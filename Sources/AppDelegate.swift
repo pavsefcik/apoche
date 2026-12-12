@@ -1,24 +1,45 @@
 import AppKit
 
 /// Menu-bar shell: the status item toggles the HUD on left click, shows the
-/// classic menu on right click, and owns the global hot key plus Archicad's
-/// global search remap.
+/// classic menu on right click, and owns the global hot key, Archicad's global
+/// search remap and the one-time migration from Alt Right.
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    nonisolated static let urlScheme = "apoche"
+    static weak var shared: AppDelegate?
+
     private let hud = HUDController(demoRows: LaunchOptions.demoRows)
     private var statusItem: NSStatusItem?
     private var hotKey: GlobalHotKey?
     private var keyTapTimer: Timer?
 
+    override init() {
+        super.init()
+        Self.shared = self
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        StartupMigration.runIfNeeded()
+
         NSApp.setActivationPolicy(.accessory)
 
         hud.onShowMenu = { [weak self] in self?.showStatusMenu() }
+        BookmarkCoordinator.shared.hud = hud
+        BookmarkCoordinator.shared.start()
+        PasteboardWatcher.shared.start()
+
         installStatusItem()
         registerHotKey()
         startSearchKeyTap()
 
         if let mode = LaunchOptions.showMode {
             hud.show(mode: mode)
+            if let query = LaunchOptions.testQuery {
+                hud.applySearchQuery(query)
+            }
+            if !LaunchOptions.testKeys.isEmpty {
+                hud.performTestKeys(LaunchOptions.testKeys)
+            }
         }
     }
 
@@ -33,6 +54,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {
         true
+    }
+
+    // MARK: - Logging
+
+    nonisolated static func dataDirectoryURL() -> URL {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return support.appendingPathComponent("Apoché", isDirectory: true)
+    }
+
+    static func log(_ message: String) {
+        NSLog("Apoché: \(message)")
+        recordEvent("· \(message)")
+    }
+
+    static func recordEvent(_ event: String) {
+        appendLogLine(event, to: "event-log.txt")
+    }
+
+    static func recordDismissal(_ reason: String) {
+        NSLog("Apoché: closePanel: \(reason)")
+        recordEvent("closed: \(reason)")
+    }
+
+    /// Appends one timestamped line to a log in the data directory, trimmed to
+    /// the last 200 lines so it cannot grow without bound.
+    nonisolated static func appendLogLine(_ event: String, to fileName: String) {
+        let directory = dataDirectoryURL()
+        let file = directory.appendingPathComponent(fileName)
+        let stamp = ISO8601DateFormatter().string(from: Date())
+
+        var lines = (try? String(contentsOf: file, encoding: .utf8))?
+            .split(separator: "\n")
+            .map(String.init) ?? []
+        lines.append("\(stamp)  \(event)")
+        if lines.count > 200 {
+            lines.removeFirst(lines.count - 200)
+        }
+
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? (lines.joined(separator: "\n") + "\n")
+            .write(to: file, atomically: true, encoding: .utf8)
     }
 
     // MARK: - Hot key
@@ -92,7 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Menu
 
-    private func showStatusMenu() {
+    func showStatusMenu() {
         let menu = buildStatusMenu()
         guard let button = statusItem?.button else {
             menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
@@ -129,7 +191,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         addModeItem(.paths, to: menu)
         addModeItem(.copies, to: menu)
 
+        let save = NSMenuItem(title: "Save as Bookmark", action: #selector(saveAsBookmark), keyEquivalent: "")
+        save.target = self
+        menu.addItem(save)
+
         menu.addItem(.separator())
+        let settings = NSMenuItem(title: "Settings\u{2026}", action: #selector(openSettings), keyEquivalent: ",")
+        settings.target = self
+        menu.addItem(settings)
+
         let permissions = NSMenuItem(title: "Permissions\u{2026}",
                                      action: #selector(openAccessibilitySettings),
                                      keyEquivalent: "")
@@ -162,10 +232,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hud.show(mode: mode)
     }
 
+    @objc private func saveAsBookmark() {
+        BookmarkCoordinator.shared.presentNewBookmark(
+            useFinderSelection: true,
+            finderContext: NSWorkspace.shared.frontmostApplication
+        )
+    }
+
+    /// Entry point for FinderAction.openSettings; the settings window itself
+    /// arrives with the onboarding stage.
+    func showSettings() {
+        openSettings()
+    }
+
+    @objc private func openSettings() {
+        AppActivation.activate()
+        let alert = NSAlert()
+        alert.messageText = "Apoché Settings"
+        alert.informativeText = "The settings and onboarding window arrives with the permissions stage. Shortcuts and data live in ~/Library/Application Support/Apoché."
+        alert.addButton(withTitle: "Open Accessibility Settings")
+        alert.addButton(withTitle: "OK")
+        if alert.runModal() == .alertFirstButtonReturn {
+            Permissions.openAccessibilitySettings()
+        }
+    }
+
     @objc private func openAccessibilitySettings() {
-        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-        else { return }
-        NSWorkspace.shared.open(url)
+        Permissions.openAccessibilitySettings()
     }
 
     @objc private func quit() {

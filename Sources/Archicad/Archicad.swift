@@ -231,6 +231,26 @@ enum Archicad {
         AXUIElementSetAttributeValue(element, kAXMainAttribute as CFString, kCFBooleanTrue)
     }
 
+    /// The AX-exposed document path of an instance, for the Save as Bookmark
+    /// prefill. `nil` when the instance has no document window or Accessibility
+    /// is missing.
+    static func documentPath(pid: pid_t) -> String? {
+        let windows = windowInfo(pid: pid)
+        guard let window = documentWindow(in: windows) ?? windows.first,
+              let element = window.element else { return nil }
+
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXDocumentAttribute as CFString, &value) == .success,
+              let document = value as? String,
+              !document.isEmpty else { return nil }
+
+        if let url = URL(string: document), url.isFileURL {
+            let path = url.path(percentEncoded: false)
+            return path.isEmpty ? nil : path
+        }
+        return document.hasPrefix("/") ? document : nil
+    }
+
     /// Whether an Archicad installation exists on disk. This – not "is running" –
     /// decides if the Archicad face and its footer button exist.
     static func isInstalled() -> Bool {

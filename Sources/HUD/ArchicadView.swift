@@ -24,11 +24,11 @@ struct ArchicadView: View {
                             .frame(height: 56)
                             .contentShape(Rectangle())
                             .onHover { inside in
-                                if inside { model.select(index) }
+                                if inside { select(index) }
                             }
                             .onTapGesture {
-                                model.select(index)
-                                model.commit()
+                                select(index)
+                                commit()
                             }
                     }
                 }
@@ -38,6 +38,14 @@ struct ArchicadView: View {
         .padding(.horizontal, 8)
         .padding(.top, 7)
         .padding(.bottom, 8)
+    }
+
+    private func select(_ index: Int) {
+        model.select(index)
+    }
+
+    private func commit() {
+        model.commitSelection()
     }
 }
 

@@ -1,13 +1,30 @@
 import AppKit
 import SwiftUI
 
-/// Root of the HUD: header, hairline, per-mode content, footer – all in one
+/// Root of the HUD: header, hairline, the active face, footer – all in one
 /// `hudWindow` surface with a 16 pt continuous corner radius and a white
 /// hairline border.
 struct HUDView: View {
     @ObservedObject var model: HUDModel
+    @ObservedObject private var bookmarks: BookmarksPanelModel
+    @ObservedObject private var paths: PathsPanelModel
+    @ObservedObject private var copies: CopiesPanelModel
     let onShowMenu: () -> Void
     let onSaveBookmark: () -> Void
+    let onCloseHUD: () -> Void
+
+    init(model: HUDModel,
+         onShowMenu: @escaping () -> Void,
+         onSaveBookmark: @escaping () -> Void,
+         onCloseHUD: @escaping () -> Void) {
+        self.model = model
+        _bookmarks = ObservedObject(wrappedValue: model.bookmarks)
+        _paths = ObservedObject(wrappedValue: model.paths)
+        _copies = ObservedObject(wrappedValue: model.copies)
+        self.onShowMenu = onShowMenu
+        self.onSaveBookmark = onSaveBookmark
+        self.onCloseHUD = onCloseHUD
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -38,7 +55,7 @@ struct HUDView: View {
             Text("Apoché")
                 .font(.system(size: 13, weight: .semibold))
             Spacer()
-            Text(metaText)
+            Text(headerMeta)
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
             Text("\u{2318}\u{2325}A")
@@ -56,30 +73,57 @@ struct HUDView: View {
         .padding(.horizontal, 16)
     }
 
-    private var metaText: String {
-        guard model.mode == .archicad else { return "0 results" }
-        return model.instances.count == 1 ? "1 instance" : "\(model.instances.count) instances"
+    /// Counts the nested face models so the header follows filtering live.
+    private var headerMeta: String {
+        switch model.mode {
+        case .archicad:
+            return model.instances.count == 1 ? "1 instance" : "\(model.instances.count) instances"
+        case .bookmarks:
+            return bookmarks.results.count == 1 ? "1 result" : "\(bookmarks.results.count) results"
+        case .paths:
+            return paths.entries.count == 1 ? "1 result" : "\(paths.entries.count) results"
+        case .copies:
+            return copies.entries.count == 1 ? "1 result" : "\(copies.entries.count) results"
+        }
     }
 
     @ViewBuilder
     private var content: some View {
-        switch model.mode {
-        case .archicad:
-            ArchicadView(model: model)
-        case .bookmarks, .paths, .copies:
-            placeholder
+        if let request = model.bookmarks.editor {
+            BookmarkEditorView(
+                store: model.bookmarks.store,
+                existing: request.bookmark,
+                initialPath: request.initialPath,
+                onSave: { bookmark in
+                    model.bookmarks.dismissEditor()
+                    if request.closeAfterSave {
+                        onCloseHUD()
+                    } else {
+                        model.focusBookmark(bookmark)
+                    }
+                },
+                onCancel: {
+                    model.bookmarks.dismissEditor()
+                    model.requestFocus()
+                },
+                onReveal: { bookmark in
+                    model.bookmarks.dismissEditor()
+                    model.focusBookmark(bookmark)
+                }
+            )
+            .id(request.id)
+        } else {
+            switch model.mode {
+            case .archicad:
+                ArchicadView(model: model)
+            case .bookmarks:
+                BookmarksView(model: model.bookmarks, focusGeneration: model.focusGeneration, bodyHeight: model.contentHeight)
+            case .paths:
+                PathsView(model: model.paths, focusGeneration: model.focusGeneration, bodyHeight: model.contentHeight)
+            case .copies:
+                CopiesView(model: model.copies, focusGeneration: model.focusGeneration, bodyHeight: model.contentHeight)
+            }
         }
-    }
-
-    private var placeholder: some View {
-        VStack(spacing: 6) {
-            Text(model.mode.title)
-                .font(.system(size: 13, weight: .medium))
-            Text(model.mode.placeholderHint)
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

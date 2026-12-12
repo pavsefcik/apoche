@@ -4,9 +4,9 @@ A macOS menu-bar HUD that merges [Alt Right](../alt-right) and
 [ArchiHUD](../archihud): one `⌘⌥A` panel with Archicad instances, bookmarks,
 path history and copy history, plus Alt Right's Finder Sync extension.
 
-`SPEC.md` is the source of truth. The app currently has the single HUD panel
-with the Archicad face; the bookmark, path-history and copy-history faces are
-placeholders until their port lands. The Finder Sync extension is still a
+`SPEC.md` is the source of truth. The app has the single HUD panel with all
+four faces — Archicad instances, bookmarks, path history and copy history —
+plus the inline bookmark editor (`S`). The Finder Sync extension is still a
 skeleton. `⌘⌥A` (or a left click on the status item) toggles the HUD; right
 click shows the menu.
 
@@ -30,7 +30,8 @@ click shows the menu.
 grants stable across rebuilds: ad-hoc signatures change on every build and TCC
 would see a different app each time.
 
-Alt Right data is copied (never moved, never overwritten) by:
+Alt Right data is copied (never moved, never overwritten) by the app on first
+launch, and can be re-run by hand with:
 
 ```sh
 ./scripts/migrate.sh
@@ -53,11 +54,34 @@ build/Apoché.app/Contents/MacOS/Apoche --version       # Apoché 0.1.0 (1)
 build/Apoché.app/Contents/MacOS/Apoche --selftest      # bundle, signature, appex, data, HUD, hotkey
 build/Apoché.app/Contents/MacOS/Apoche --list          # running Archicad instances
 build/Apoché.app/Contents/MacOS/Apoche --show archicad --demo-rows 3
+build/Apoché.app/Contents/MacOS/Apoche --show bookmarks --query err
+build/Apoché.app/Contents/MacOS/Apoche --show paths --press down,down,s
 build/Apoché.app/Contents/MacOS/Apoche --quit
 ```
 
+`--query <text>` and `--press <tokens>` are QA hooks for scripted layout and
+key-policy checks (`a b p c s esc return up down`, `opt-b` …) on machines where
+synthetic OS keyboard events are not permitted. They drive the same models and
+key handler the app uses.
+
 `--demo-rows` renders synthetic instances for layout QA on machines without
 Archicad; the usual `--show <mode>` keeps the app running with the HUD open.
+
+## Faces
+
+- **Bookmarks** — search, relevance/name/recent sort, pin, inline add/edit
+  (multi-select delete), open.
+- **Path History** — filter, copy, open, add bookmark, delete, clear.
+- **Copy History** — filter, colour/NCS/RAL swatches, copy, delete, clear.
+- **ArchiCAD** — running instances with project, workspace, PID and RAM.
+
+`S` opens the inline bookmark editor with the face-appropriate prefill; saving
+returns to the Bookmarks list with the new row selected and the search field
+focused. Escape steps back one level (editor → delete mode → filter → panel).
+
+A one-time migration on first launch copies Alt Right's data files into
+`~/Library/Application Support/Apoché/`, imports `quickPanelMode` and
+`lastPickedPath`, and logs the result to `migration-log.txt` there.
 
 ## Permissions
 

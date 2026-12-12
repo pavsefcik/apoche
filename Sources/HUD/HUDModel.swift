@@ -1,8 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// State of the single HUD panel: which face is shown, the Archicad instances
-/// and the keyboard selection. Persisted mode lives under `apoche.hudMode`.
+/// State of the single HUD panel: the active face, the Archicad instances, the
+/// three list faces and the keyboard routing that spans them.
+@MainActor
 final class HUDModel: ObservableObject {
     enum Mode: String, CaseIterable {
         case archicad, bookmarks, paths, copies
@@ -24,33 +25,31 @@ final class HUDModel: ObservableObject {
             case .copies: return "C"
             }
         }
-
-        var placeholderHint: String {
-            switch self {
-            case .archicad: return ""
-            case .bookmarks: return "Search, pin and open bookmarks arrive in the next stage."
-            case .paths: return "Path history arrives in the next stage."
-            case .copies: return "Copy history arrives in the next stage."
-            }
-        }
     }
 
-    static let modeDefaultsKey = "apoche.hudMode"
+    nonisolated static let modeDefaultsKey = "apoche.hudMode"
 
     @Published private(set) var mode: Mode
     @Published var instances: [ACInstance] = []
     @Published var selection = 0
     @Published var trusted = true
 
+    /// Bumped whenever the search field of the visible face should take focus.
+    @Published private(set) var focusGeneration = 0
+
     let archicadInstalled: Bool
     let demoRows: Int?
+
+    let bookmarks = BookmarksPanelModel(store: .shared)
+    let paths = PathsPanelModel(store: .shared)
+    let copies = CopiesPanelModel(store: .shared)
+
+    var commitHandler: ((ACInstance) -> Void)?
+    var modeHandler: ((Mode) -> Void)?
 
     /// The Archicad face is reachable when Archicad is installed; `--demo-rows`
     /// additionally unlocks it for layout QA on machines without Archicad.
     var archicadAvailable: Bool { archicadInstalled || demoRows != nil }
-
-    var commitHandler: ((ACInstance) -> Void)?
-    var modeHandler: ((Mode) -> Void)?
 
     init(demoRows: Int? = nil) {
         self.demoRows = demoRows
@@ -85,12 +84,14 @@ final class HUDModel: ObservableObject {
     func selectMode(_ newMode: Mode, persist: Bool = true, force: Bool = false) {
         guard newMode != mode else { return }
         guard force || newMode != .archicad || archicadAvailable else { return }
+        bookmarks.editor = nil
+        bookmarks.endDeleteMode()
         mode = newMode
         if persist {
             UserDefaults.standard.set(newMode.rawValue, forKey: Self.modeDefaultsKey)
         }
-        selection = 0
         reload()
+        requestFocus()
         modeHandler?(newMode)
     }
 
@@ -98,32 +99,105 @@ final class HUDModel: ObservableObject {
 
     func reload() {
         trusted = AXIsProcessTrusted()
-        guard mode == .archicad else {
-            instances = []
-            selection = 0
-            return
-        }
-        instances = demoRows.map(HUDModel.demoInstances) ?? Archicad.instances()
-        if let active = instances.firstIndex(where: { $0.isActive }) {
-            selection = active
-        } else {
-            selection = min(selection, max(instances.count - 1, 0))
+        switch mode {
+        case .archicad:
+            instances = demoRows.map(HUDModel.demoInstances) ?? Archicad.instances()
+            if let active = instances.firstIndex(where: { $0.isActive }) {
+                selection = active
+            } else {
+                selection = min(selection, max(instances.count - 1, 0))
+            }
+        case .bookmarks:
+            bookmarks.reset()
+        case .paths:
+            paths.reset()
+        case .copies:
+            copies.reset()
         }
     }
 
-    func move(_ delta: Int) {
-        guard !instances.isEmpty else { return }
-        selection = (selection + delta + instances.count) % instances.count
+    func moveSelection(_ delta: Int) {
+        guard mode != .archicad else {
+            guard !instances.isEmpty else { return }
+            selection = (selection + delta + instances.count) % instances.count
+            return
+        }
+        switch mode {
+        case .bookmarks: bookmarks.moveSelection(delta)
+        case .paths: paths.moveSelection(delta)
+        case .copies: copies.moveSelection(delta)
+        case .archicad: break
+        }
+    }
+
+    func selectFirst() {
+        switch mode {
+        case .archicad:
+            select(0)
+        case .bookmarks:
+            if let first = bookmarks.results.first { bookmarks.select(first) }
+        case .paths:
+            if let first = paths.entries.first { paths.select(first) }
+        case .copies:
+            if let first = copies.entries.first { copies.select(first) }
+        }
+    }
+
+    func selectLast() {
+        switch mode {
+        case .archicad:
+            select(max(instances.count - 1, 0))
+        case .bookmarks:
+            if let last = bookmarks.results.last { bookmarks.select(last) }
+        case .paths:
+            if let last = paths.entries.last { paths.select(last) }
+        case .copies:
+            if let last = copies.entries.last { copies.select(last) }
+        }
     }
 
     func select(_ index: Int) {
-        guard instances.indices.contains(index) else { return }
+        guard mode == .archicad, instances.indices.contains(index) else { return }
         selection = index
     }
 
-    func commit() {
-        guard mode == .archicad, instances.indices.contains(selection) else { return }
-        commitHandler?(instances[selection])
+    /// Return / click / 1–9 on the selected row.
+    func commitSelection() {
+        switch mode {
+        case .archicad:
+            guard instances.indices.contains(selection) else {
+                NSSound.beep()
+                return
+            }
+            commitHandler?(instances[selection])
+        case .bookmarks:
+            bookmarks.commit()
+        case .paths:
+            paths.commit()
+        case .copies:
+            copies.copySelected()
+        }
+    }
+
+    func selectAndCommit(_ index: Int) {
+        switch mode {
+        case .archicad:
+            guard instances.indices.contains(index) else { return }
+            select(index)
+            commitSelection()
+        case .bookmarks:
+            guard bookmarks.results.indices.contains(index) else { return }
+            bookmarks.select(bookmarks.results[index])
+            commitSelection()
+        case .paths:
+            guard paths.entries.indices.contains(index) else { return }
+            paths.select(paths.entries[index])
+            commitSelection()
+        case .copies:
+            guard copies.entries.indices.contains(index) else { return }
+            copies.select(copies.entries[index])
+            commitSelection()
+        }
     }
 
     func refreshMemory() {
@@ -138,6 +212,111 @@ final class HUDModel: ObservableObject {
             }
         }
         if changed { instances = updated }
+    }
+
+    // MARK: Search / delete state
+
+    var hasSearchText: Bool {
+        switch mode {
+        case .archicad: return false
+        case .bookmarks: return bookmarks.isSearching
+        case .paths: return paths.isFiltering
+        case .copies: return copies.isFiltering
+        }
+    }
+
+    var isEditingBookmark: Bool { bookmarks.editor != nil }
+
+    var isDeleteMode: Bool { bookmarks.deleteMode }
+
+    /// QA hook (`--query`): sets the current face's filter text without typing.
+    func applySearchQuery(_ text: String) {
+        switch mode {
+        case .archicad: break
+        case .bookmarks: bookmarks.query = text
+        case .paths: paths.query = text
+        case .copies: copies.query = text
+        }
+        requestFocus()
+    }
+
+    func clearSearch() {
+        switch mode {
+        case .archicad: break
+        case .bookmarks: bookmarks.query = ""
+        case .paths: paths.query = ""
+        case .copies: copies.query = ""
+        }
+        requestFocus()
+    }
+
+    func endDeleteMode() {
+        bookmarks.endDeleteMode()
+        requestFocus()
+    }
+
+    // MARK: Focus
+
+    func requestFocus() {
+        focusGeneration += 1
+    }
+
+    // MARK: Editor / S
+
+    func showBookmarkEditor(initialPath: String, closeAfterSave: Bool = false) {
+        bookmarks.presentEditor(
+            existing: nil,
+            initialPath: initialPath,
+            closeAfterSave: closeAfterSave
+        )
+        requestFocus()
+    }
+
+    func showEditor(_ bookmark: Bookmark?) {
+        if mode != .bookmarks {
+            selectMode(.bookmarks, force: true)
+        }
+        bookmarks.presentEditor(
+            existing: bookmark,
+            initialPath: bookmark?.path ?? bookmarks.suggestedPath
+        )
+        requestFocus()
+    }
+
+    /// What `S` prefills, per SPEC §5.
+    func saveBookmarkPath() -> String {
+        let coordinator = BookmarkCoordinator.shared
+        switch mode {
+        case .archicad:
+            if instances.indices.contains(selection),
+               let document = Archicad.documentPath(pid: instances[selection].pid) {
+                return document
+            }
+            return coordinator.lastPickedPath ?? ""
+        case .bookmarks:
+            return bookmarks.suggestedPath
+        case .paths:
+            return paths.selected?.path ?? ""
+        case .copies:
+            guard let row = copies.selected else { return "" }
+            return coordinator.preferredNewBookmarkPath(forCopiedText: row.text)
+                ?? coordinator.clipboardBookmarkPath()
+                ?? coordinator.lastPickedPath
+                ?? ""
+        }
+    }
+
+    func saveBookmark() {
+        showBookmarkEditor(initialPath: saveBookmarkPath())
+    }
+
+    /// After saving: back to the Bookmarks list with the new row selected.
+    func focusBookmark(_ bookmark: Bookmark) {
+        if mode != .bookmarks {
+            selectMode(.bookmarks, force: true)
+        }
+        bookmarks.focus(bookmark)
+        requestFocus()
     }
 
     // MARK: Demo data

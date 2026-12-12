@@ -1,0 +1,272 @@
+import AppKit
+import SwiftUI
+
+/// Copy History face: everything copied anywhere in macOS, newest first, with
+/// filter, copy and clear.
+struct CopiesView: View {
+    @ObservedObject var model: CopiesPanelModel
+    let focusGeneration: Int
+    let bodyHeight: CGFloat
+
+    @FocusState private var searchFocused: Bool
+
+    @State private var lastClickID: CopyRow.ID?
+    @State private var lastClickAt = Date.distantPast
+    @State private var showCopied = false
+    @State private var copyToastTask: DispatchWorkItem?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+                .frame(height: 50)
+            content
+                .frame(height: bodyHeight - 86)
+            actionBar
+                .frame(height: 36)
+        }
+        .overlay(alignment: .bottom) {
+            if showCopied {
+                CopyConfirmationToast()
+                    .padding(.bottom, 44)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+        }
+        .onAppear(perform: focusSearchField)
+        .onChange(of: focusGeneration) { _, _ in
+            focusSearchField()
+        }
+        .onChange(of: model.copiedGeneration) { _, _ in
+            showCopiedConfirmation()
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            SearchField(
+                placeholder: L("Filter copies"),
+                text: $model.query,
+                focus: $searchFocused,
+                onSubmit: model.copySelected
+            )
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if model.entries.isEmpty {
+            emptyState
+        } else {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 2) {
+                        ForEach(model.entries) { entry in
+                            CopyRowView(
+                                row: entry,
+                                selected: entry.id == model.selectedID,
+                                onClick: { handleClick(entry) },
+                                onCopy: {
+                                    model.select(entry)
+                                    model.copySelected()
+                                },
+                                onDelete: { model.remove(entry) },
+                                onBookmark: {
+                                    model.select(entry)
+                                    model.requestBookmark()
+                                }
+                            )
+                            .id(entry.id)
+                        }
+                    }
+                    .padding(8)
+                }
+                .onChange(of: model.scrollRequest) { _, request in
+                    guard let request else { return }
+                    withAnimation(.easeOut(duration: 0.12)) {
+                        proxy.scrollTo(request.id, anchor: .center)
+                    }
+                }
+                .onAppear {
+                    // Coming back from the inline editor recreates this list;
+                    // the pending scroll request would otherwise not fire.
+                    guard let request = model.scrollRequest else { return }
+                    DispatchQueue.main.async {
+                        proxy.scrollTo(request.id, anchor: .center)
+                    }
+                }
+            }
+        }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 8) {
+            Image(systemName: model.isFiltering ? "magnifyingglass" : "doc.on.doc")
+                .font(.system(size: 28, weight: .light))
+                .foregroundStyle(.tertiary)
+
+            Text(model.isFiltering ? L("No matches") : L("No copies yet"))
+                .font(.headline)
+
+            if !model.isFiltering {
+                Text(L("Copy any text and it appears here."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(24)
+    }
+
+    private var actionBar: some View {
+        HStack(spacing: 12) {
+            Button(L("Copy")) {
+                model.copySelected()
+            }
+            .disabled(model.selected == nil)
+            .buttonStyle(PanelButtonStyle())
+
+            Button(L("Clear All")) {
+                model.clearAll()
+            }
+            .disabled(model.entries.isEmpty)
+            .buttonStyle(PanelButtonStyle())
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .overlay(alignment: .top) {
+            Rectangle().fill(Color.primary.opacity(0.06)).frame(height: 1)
+        }
+    }
+
+    private func handleClick(_ entry: CopyRow) {
+        let now = Date()
+        if lastClickID == entry.id,
+           now.timeIntervalSince(lastClickAt) < 0.4 {
+            lastClickID = nil
+            lastClickAt = .distantPast
+            model.select(entry)
+            model.copySelected()
+            return
+        }
+
+        lastClickID = entry.id
+        lastClickAt = now
+        model.select(entry)
+    }
+
+    private func focusSearchField() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            searchFocused = true
+        }
+    }
+
+    private func showCopiedConfirmation() {
+        copyToastTask?.cancel()
+        withAnimation(.easeOut(duration: 0.12)) {
+            showCopied = true
+        }
+
+        let task = DispatchWorkItem {
+            withAnimation(.easeIn(duration: 0.18)) {
+                showCopied = false
+            }
+        }
+        copyToastTask = task
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: task)
+    }
+}
+
+/// One row of the copy history. A separate view so moving the selection — an
+/// arrow key — rebuilds only the two rows whose `selected` changed.
+private struct CopyRowView: View, Equatable {
+    let row: CopyRow
+    let selected: Bool
+    let onClick: () -> Void
+    let onCopy: () -> Void
+    let onDelete: () -> Void
+    let onBookmark: () -> Void
+
+    // A copy whose whole text is one colour is still copied verbatim; the
+    // swatch only decides how the row is drawn.
+    private var color: ColorLiteral? { row.color }
+    // Display only: the stored text, and what Copy puts back on the pasteboard,
+    // is always `row.text`.
+    private var preview: CopyPreview { row.preview }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if let color {
+                ColorSwatch(color: color)
+            } else {
+                IconTile(symbol: "doc.on.doc")
+            }
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(preview.title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1)
+
+                if let detail = preview.detail {
+                    Text(detail)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+
+                if let color {
+                    Text(color.summary)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                HStack(spacing: 6) {
+                    Text(row.dateText)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+
+                    Text(row.characterText)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .listRowHighlight(selected: selected)
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 0).onEnded { value in
+                guard abs(value.translation.width) < 3,
+                      abs(value.translation.height) < 3 else {
+                    return
+                }
+                onClick()
+            }
+        )
+        .contextMenu {
+            Button(L("Copy")) { onCopy() }
+
+            // A copy that happens to be a path can become a bookmark, exactly
+            // like one picked from the path history.
+            if Bookmark.normalizedPath(preview.title) != nil {
+                Button(L("Add Bookmark…")) { onBookmark() }
+            }
+
+            Divider()
+            Button(L("Delete"), role: .destructive) { onDelete() }
+        }
+    }
+
+    static func == (first: CopyRowView, second: CopyRowView) -> Bool {
+        first.row === second.row && first.selected == second.selected
+    }
+}

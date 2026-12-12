@@ -1,0 +1,236 @@
+import AppKit
+import SwiftUI
+
+/// Path History face: copied paths with filter, copy/open/bookmark/delete and
+/// clear. The panel header and mode bar belong to the HUD.
+struct PathsView: View {
+    @ObservedObject var model: PathsPanelModel
+    let focusGeneration: Int
+    let bodyHeight: CGFloat
+
+    @FocusState private var searchFocused: Bool
+
+    @State private var lastClickID: HistoryEntry.ID?
+    @State private var lastClickAt = Date.distantPast
+    @State private var showCopied = false
+    @State private var copyToastTask: DispatchWorkItem?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+                .frame(height: 50)
+            content
+                .frame(height: bodyHeight - 86)
+            actionBar
+                .frame(height: 36)
+        }
+        .overlay(alignment: .bottom) {
+            if showCopied {
+                CopyConfirmationToast()
+                    .padding(.bottom, 44)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+        }
+        .onAppear(perform: focusSearchField)
+        .onChange(of: focusGeneration) { _, _ in
+            focusSearchField()
+        }
+        .onChange(of: model.copiedGeneration) { _, _ in
+            showCopiedConfirmation()
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            SearchField(
+                placeholder: L("Filter copied paths"),
+                text: $model.query,
+                focus: $searchFocused,
+                onSubmit: model.commit
+            )
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if model.entries.isEmpty {
+            emptyState
+        } else {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 2) {
+                        ForEach(model.entries) { entry in
+                            row(for: entry)
+                                .id(entry.id)
+                        }
+                    }
+                    .padding(8)
+                }
+                .onChange(of: model.scrollRequest) { _, request in
+                    guard let request else { return }
+                    withAnimation(.easeOut(duration: 0.12)) {
+                        proxy.scrollTo(request.id, anchor: .center)
+                    }
+                }
+                .onAppear {
+                    // Coming back from the inline editor recreates this list;
+                    // the pending scroll request would otherwise not fire.
+                    guard let request = model.scrollRequest else { return }
+                    DispatchQueue.main.async {
+                        proxy.scrollTo(request.id, anchor: .center)
+                    }
+                }
+            }
+        }
+    }
+
+    private func row(for entry: HistoryEntry) -> some View {
+        let selected = entry.id == model.selectedID
+
+        return HStack(spacing: 10) {
+            IconTile(symbol: "clock.arrow.circlepath")
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(Bookmark.automaticTitle(for: entry.path))
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1)
+
+                Text(entry.path)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+
+                Text(entry.date.formatted(date: .abbreviated, time: .shortened))
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .listRowHighlight(selected: selected)
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 0).onEnded { value in
+                guard abs(value.translation.width) < 3,
+                      abs(value.translation.height) < 3 else {
+                    return
+                }
+                handleClick(entry)
+            }
+        )
+        .contextMenu {
+            Button(L("Copy Path")) {
+                model.select(entry)
+                model.copySelected()
+            }
+            Button(L("Open")) {
+                model.select(entry)
+                model.commit()
+            }
+            Button(L("Add Bookmark…")) {
+                model.select(entry)
+                model.requestBookmark()
+            }
+            Divider()
+            Button(L("Delete"), role: .destructive) { model.remove(entry) }
+        }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 8) {
+            Image(systemName: model.isFiltering ? "magnifyingglass" : "clock.arrow.circlepath")
+                .font(.system(size: 28, weight: .light))
+                .foregroundStyle(.tertiary)
+
+            Text(model.isFiltering ? L("No matches") : L("No copied paths yet"))
+                .font(.headline)
+
+            if !model.isFiltering {
+                Text(L("Use Copy Path in Finder — or press ⌥⌘C — and it appears here."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(24)
+    }
+
+    private var actionBar: some View {
+        HStack(spacing: 12) {
+            Button(L("+ Bookmark")) {
+                model.requestBookmark()
+            }
+            .disabled(model.selected == nil)
+            .buttonStyle(PanelButtonStyle())
+
+            Button(L("Copy")) {
+                model.copySelected()
+            }
+            .disabled(model.selected == nil)
+            .buttonStyle(PanelButtonStyle())
+
+            Button(L("Clear All")) {
+                model.clearAll()
+            }
+            .disabled(model.entries.isEmpty)
+            .buttonStyle(PanelButtonStyle())
+
+            Button(L("Open")) {
+                model.commit()
+            }
+            .disabled(model.selected == nil)
+            .buttonStyle(PanelButtonStyle())
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .overlay(alignment: .top) {
+            Rectangle().fill(Color.primary.opacity(0.06)).frame(height: 1)
+        }
+    }
+
+    private func handleClick(_ entry: HistoryEntry) {
+        let now = Date()
+        if lastClickID == entry.id,
+           now.timeIntervalSince(lastClickAt) < 0.4 {
+            lastClickID = nil
+            lastClickAt = .distantPast
+            model.select(entry)
+            model.commit()
+            return
+        }
+
+        lastClickID = entry.id
+        lastClickAt = now
+        model.select(entry)
+    }
+
+    private func focusSearchField() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            searchFocused = true
+        }
+    }
+
+    private func showCopiedConfirmation() {
+        copyToastTask?.cancel()
+        withAnimation(.easeOut(duration: 0.12)) {
+            showCopied = true
+        }
+
+        let task = DispatchWorkItem {
+            withAnimation(.easeIn(duration: 0.18)) {
+                showCopied = false
+            }
+        }
+        copyToastTask = task
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: task)
+    }
+}

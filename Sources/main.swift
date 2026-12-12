@@ -7,6 +7,8 @@ import AppKit
 struct LaunchOptions {
     static var showMode: HUDModel.Mode?
     static var demoRows: Int?
+    static var testQuery: String?
+    static var testKeys: [String] = []
 }
 
 @discardableResult
@@ -52,6 +54,7 @@ func quitRunningCopies() {
     }
 }
 
+@MainActor
 func runSelfTest() -> Bool {
     var failures = 0
 
@@ -94,6 +97,25 @@ func runSelfTest() -> Bool {
     let identityOK = identities.status == 0 && identities.output.contains("Apoche Local Signing")
     check("signing identity", identityOK, "Apoche Local Signing")
 
+    // The three list faces load the migrated data files from disk.
+    let bookmarkStore = BookmarkStore()
+    bookmarkStore.load()
+    check("bookmarks", bookmarkStore.lastError == nil,
+          "\(bookmarkStore.bookmarks.count) entries")
+
+    let pathStore = HistoryStore()
+    pathStore.load()
+    check("path history", pathStore.lastError == nil,
+          "\(pathStore.entries.count) entries")
+
+    let copyStore = CopyHistoryStore()
+    copyStore.load()
+    check("copy history", copyStore.lastError == nil,
+          "\(copyStore.rows.count) entries")
+
+    check("migration", FileManager.default.fileExists(atPath: dataDirectory().path),
+          dataDirectory().path)
+
     // The HUD panel is built from the same code the app uses, so a broken
     // configuration fails here instead of only in a screenshot.
     _ = NSApplication.shared
@@ -127,7 +149,7 @@ if arguments.contains("--list") {
 }
 
 if arguments.contains("--selftest") {
-    exit(runSelfTest() ? 0 : 1)
+    exit(MainActor.assumeIsolated { runSelfTest() } ? 0 : 1)
 }
 
 if let raw = argumentValue("--show", in: arguments) {
@@ -142,12 +164,20 @@ if let raw = argumentValue("--demo-rows", in: arguments), let rows = Int(raw) {
     LaunchOptions.demoRows = max(rows, 0)
 }
 
+if let raw = argumentValue("--query", in: arguments) {
+    LaunchOptions.testQuery = raw
+}
+
+if let raw = argumentValue("--press", in: arguments) {
+    LaunchOptions.testKeys = raw.split(separator: ",").map(String.init)
+}
+
 // macOS 26 stamps SF Symbol images onto standard menu rows. This app supplies
 // its own rows and wants no automatic icon column, so switch the feature off
 // before NSApplication creates any menu.
 UserDefaults.standard.set(false, forKey: "NSMenuEnableActionImages")
 
 let application = NSApplication.shared
-let delegate = AppDelegate()
+let delegate = MainActor.assumeIsolated { AppDelegate() }
 application.delegate = delegate
 application.run()
