@@ -191,6 +191,8 @@ run from the panel. The only global combination Apoché registers is `⌘⌥A`.
 
 ### Behaviour
 
+- The header's gear closes the HUD first and then opens Settings on its own: the panel is a
+  launcher, not a window Settings is stacked on top of.
 - Closing: `esc`, `⌘⌥A`, a click outside, switching to another app, or Spotlight appearing
   (reuse alt-right's `SpotlightDetector` logic).
 - Reopening restores focus to the previous app on close (alt-right behaviour).

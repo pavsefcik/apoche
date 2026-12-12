@@ -280,7 +280,14 @@ final class HUDController: NSObject {
 
         let root = HUDView(
             model: model,
-            onShowSettings: { [weak self] in self?.onShowSettings?() },
+            onShowSettings: { [weak self] in
+                guard let self else { return }
+                // The panel is a launcher, not a window to stack Settings on
+                // top of: close it first, then open Settings on its own. No
+                // focus restore — Settings is the window taking over.
+                self.hide(restoringFocus: false)
+                self.onShowSettings?()
+            },
             onCloseHUD: { [weak self] in self?.hide(restoringFocus: false) }
         )
         let hosting = NSHostingView(rootView: root)
