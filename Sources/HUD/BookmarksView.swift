@@ -31,7 +31,7 @@ struct BookmarksView: View {
     private var header: some View {
         HStack(spacing: 10) {
             SearchField(
-                placeholder: L("Search bookmarks"),
+                placeholder: L("Press space to filter bookmarks"),
                 text: $model.query,
                 focus: $searchFocused,
                 onSubmit: { model.commit() }

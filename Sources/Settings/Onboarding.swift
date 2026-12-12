@@ -99,7 +99,6 @@ struct PermissionRows: View {
         VStack(spacing: 0) {
             PermissionStatusRow(
                 title: PermissionCatalog.accessibilityTitle,
-                why: model.accessibilityWhy,
                 status: model.accessibilityLabel,
                 statusColor: model.scope.isLimited ? .orange : (model.accessibility ? .green : .orange),
                 icon: model.accessibility
@@ -112,7 +111,6 @@ struct PermissionRows: View {
             divider
             PermissionStatusRow(
                 title: "Screen Recording",
-                why: "Optional. Names Archicad projects whose windows are on another Space.",
                 status: model.screenRecording ? "Granted" : "Optional",
                 statusColor: model.screenRecording ? .green : .secondary,
                 icon: model.screenRecording ? "checkmark.circle.fill" : "circle.dashed",
@@ -123,7 +121,6 @@ struct PermissionRows: View {
             divider
             PermissionStatusRow(
                 title: "Automation → Finder",
-                why: "Lets Apoché read the Finder selection so Add Bookmark can prefill it. macOS asks once, and only when you use the command.",
                 status: model.automationAsking ? "Asking…" : model.automation.label,
                 statusColor: model.automationGranted ? .green : .orange,
                 icon: model.automationGranted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
@@ -142,7 +139,6 @@ struct PermissionRows: View {
             divider
             PermissionStatusRow(
                 title: "Launch at Login",
-                why: "Optional. Starts Apoché automatically when you log in.",
                 status: model.loginItemLabel,
                 statusColor: model.loginItem == .enabled ? .green : .secondary,
                 icon: model.loginItem == .enabled ? "checkmark.circle.fill" : "circle.dashed",
@@ -185,7 +181,6 @@ struct PermissionRows: View {
 
 struct PermissionStatusRow: View {
     let title: String
-    let why: String
     let status: String
     let statusColor: Color
     let icon: String
@@ -210,10 +205,6 @@ struct PermissionStatusRow: View {
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(statusColor)
                 }
-                Text(why)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
                 if let hint {
                     Text(hint)
                         .font(.system(size: 10, design: .monospaced))

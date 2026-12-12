@@ -64,9 +64,10 @@ final class HUDModel: ObservableObject {
 
     private var editorObserver: AnyCancellable?
 
-    /// The Archicad face is reachable when Archicad is installed; `--demo-rows`
-    /// additionally unlocks it for layout QA on machines without Archicad.
-    var archicadAvailable: Bool { archicadInstalled || demoRows != nil }
+    /// The Archicad face is always reachable: without Archicad it explains that
+    /// nothing is running, which is more useful than a face that disappears.
+    /// `--demo-rows` still fakes instances for layout QA.
+    var archicadAvailable: Bool { true }
 
     init(demoRows: Int? = nil) {
         self.demoRows = demoRows
@@ -232,6 +233,30 @@ final class HUDModel: ObservableObject {
             copies.copySelected()
         }
     }
+
+    /// 1–9 in command mode: pick that row and open it, as ArchiHUD did.
+    func selectAndCommit(_ index: Int) {
+        switch mode {
+        case .archicad:
+            guard instances.indices.contains(index) else { return }
+            select(index)
+            commitSelection()
+        case .bookmarks:
+            guard bookmarks.results.indices.contains(index) else { return }
+            bookmarks.select(bookmarks.results[index])
+            commitSelection()
+        case .paths:
+            guard entriesForSelection.indices.contains(index) else { return }
+            paths.select(entriesForSelection[index])
+            commitSelection()
+        case .copies:
+            guard copies.entries.indices.contains(index) else { return }
+            copies.select(copies.entries[index])
+            commitSelection()
+        }
+    }
+
+    private var entriesForSelection: [HistoryEntry] { paths.entries }
 
     func refreshMemory() {
         guard mode == .archicad, demoRows == nil, !instances.isEmpty else { return }

@@ -42,7 +42,7 @@ struct CopiesView: View {
     private var header: some View {
         HStack(spacing: 12) {
             SearchField(
-                placeholder: L("Filter copies"),
+                placeholder: L("Press space to filter copy history"),
                 text: $model.query,
                 focus: $searchFocused,
                 onSubmit: model.copySelected

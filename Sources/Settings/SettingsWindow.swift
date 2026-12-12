@@ -16,7 +16,6 @@ struct SettingsView: View {
 
     @State private var restoreLastFace = HUDSettings.restoreLastFace
     @State private var refreshInterval = HUDSettings.memoryRefreshInterval
-    @State private var launchAtLogin = SettingsView.loginItemIsOn
     @State private var openMode = OpenPreference.mode
     @State private var loginItemError: String?
 
@@ -32,10 +31,6 @@ struct SettingsView: View {
                             applyLauncher()
                         }
                     }
-                    Text("The only shortcut Apoché records. Copy Path is \u{2325}\u{2318}C \u{2014} macOS's own \u{2014} and appears in the HUD footer.")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
@@ -48,49 +43,6 @@ struct SettingsView: View {
                             HUDSettings.setRestoreLastFace(value)
                             onSettingsChanged()
                         }
-                    Text("When off, the HUD opens the Archicad face, or Bookmarks when Archicad is not installed.")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    Divider()
-
-                    HStack(spacing: 8) {
-                        Text("Archicad RAM refresh")
-                            .font(.system(size: 12))
-                        Spacer(minLength: 8)
-                        Picker("", selection: $refreshInterval) {
-                            ForEach(HUDSettings.refreshIntervals, id: \.self) { seconds in
-                                Text("\(Int(seconds)) s").tag(seconds)
-                            }
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.menu)
-                        .fixedSize()
-                        .onChange(of: refreshInterval) { _, value in
-                            HUDSettings.setMemoryRefreshInterval(value)
-                            onSettingsChanged()
-                        }
-                    }
-
-                    HStack(spacing: 8) {
-                        Text("Launch at Login")
-                            .font(.system(size: 12))
-                        Spacer(minLength: 8)
-                        Toggle("", isOn: $launchAtLogin)
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                            .controlSize(.small)
-                            .onChange(of: launchAtLogin) { _, enabled in
-                                updateLoginItem(enabled: enabled)
-                            }
-                    }
-                    if SMAppService.mainApp.status == .requiresApproval {
-                        Text("Allowed in System Settings, but macOS still wants you to confirm it in Login Items & Extensions.")
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
                     if let loginItemError {
                         Text(loginItemError)
                             .font(.system(size: 10.5))
@@ -115,12 +67,6 @@ struct SettingsView: View {
                         OpenPreference.set(mode)
                         onSettingsChanged()
                     }
-                    Text(Permissions.hasAccessibility
-                         ? "New tabs open in the front Finder window. \u{2318}\u{21A9} always asks for the other one."
-                         : "New tabs need Accessibility access. Without it, folders open in a new window.")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
@@ -166,10 +112,14 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(versionString)
                             .font(.system(size: 12, weight: .semibold))
-                        Text(bundleIdentifier)
-                            .font(.system(size: 10.5, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
+                        HStack(spacing: 3) {
+                            Text("Created by Pavel \u{0160}ef\u{010D}\u{00ED}k \u{00B7}")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.secondary)
+                            Link("pavelsefcik.com",
+                                 destination: URL(string: "https://pavelsefcik.com")!)
+                                .font(.system(size: 10.5))
+                        }
                     }
                     Spacer(minLength: 8)
                     Button("Reveal Data Folder") {
@@ -242,19 +192,12 @@ struct SettingsView: View {
     }
 
     private var versionString: String {
-        let info = Bundle.main.infoDictionary ?? [:]
-        let version = info["CFBundleShortVersionString"] as? String ?? "?"
-        let build = info["CFBundleVersion"] as? String ?? "?"
-        return "Apoché \(version) (\(build))"
-    }
-
-    private var bundleIdentifier: String {
-        Bundle.main.bundleIdentifier ?? "com.pavel.apoche"
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        return "Apoché \(version)"
     }
 
     private func refresh() {
         permissions.refresh()
-        launchAtLogin = Self.loginItemIsOn
         restoreLastFace = HUDSettings.restoreLastFace
         refreshInterval = HUDSettings.memoryRefreshInterval
         openMode = OpenPreference.mode
@@ -275,19 +218,6 @@ struct SettingsView: View {
         AppDelegate.shared?.reloadHotKeys()
     }
 
-    private func updateLoginItem(enabled: Bool) {
-        do {
-            if enabled {
-                try SMAppService.mainApp.register()
-            } else {
-                try SMAppService.mainApp.unregister()
-            }
-            loginItemError = nil
-        } catch {
-            loginItemError = "Could not update Login Items: \(error.localizedDescription)"
-            launchAtLogin = Self.loginItemIsOn
-        }
-    }
 }
 
 // MARK: - Launcher recorder

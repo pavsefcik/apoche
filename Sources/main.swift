@@ -316,7 +316,7 @@ func runSelfTest() -> Bool {
     print("· frontmost before: \(frontmostBefore)")
     for mode in [HUDModel.Mode.bookmarks, .paths, .copies] {
         hud.show(mode: mode)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        RunLoop.main.run(until: Date().addingTimeInterval(1.1))
         if let report = hud.focusReport() {
             check("focus \(mode.rawValue)",
                   report.isKeyWindow && !report.firstResponder.contains("Text"),

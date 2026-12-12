@@ -91,8 +91,9 @@ final class HUDController: NSObject {
         panel.makeKeyAndOrderFront(nil)
         NSApp.activate()
         // Command mode: the list has the keys until space (or ⌘F) arms the
-        // search field.
-        panel.makeFirstResponder(nil)
+        // search field. The content view — not `nil` — so the panel keeps a
+        // responder chain and stays key.
+        panel.makeFirstResponder(panel.contentView)
         startMemoryTimer()
         installKeyMonitor()
         installDismissObservers()
@@ -407,9 +408,11 @@ final class HUDController: NSObject {
                 case "p": selectMode(.paths); return true
                 case "c": selectMode(.copies); return true
                 case "s": model.saveBookmark(); return true
-                case "k": FinderActuator.perform(.connectToServer); return true
                 case "m": FinderActuator.perform(.mergeWindows); return true
                 case "r": reloadCurrentFace(); return true
+                case "1", "2", "3", "4", "5", "6", "7", "8", "9":
+                    model.selectAndCommit(Int(characters)! - 1)
+                    return true
                 default:
                     // Any other printable key starts a search with itself, so
                     // typing a folder name works without knowing the leader.
@@ -420,6 +423,12 @@ final class HUDController: NSObject {
                     }
                 }
             }
+        }
+
+        // Backspace on an empty filter returns to command mode.
+        if isSearching, event.keyCode == 51, !model.hasSearchText {
+            panel.makeFirstResponder(panel.contentView)
+            return true
         }
 
         switch event.keyCode {
@@ -487,7 +496,9 @@ final class HUDController: NSObject {
         if isSearching {
             // Back to command mode. No requestFocus() here: it would schedule
             // the field to grab the keyboard again 50 ms later.
-            panel?.makeFirstResponder(nil)
+            if let contentView = panel?.contentView {
+                panel?.makeFirstResponder(contentView)
+            }
             return
         }
         hide(restoringFocus: true)

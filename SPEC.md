@@ -105,17 +105,18 @@ Panel re-centres on the screen under the pointer and animates its height change.
 ├──────────────────────────────────────────────┤
 │ content                                      │
 ├──────────────────────────────────────────────┤
-│ space Search ↑↓ Select ↩ Open esc Close       R │ 33 pt
-│ A ArchiCAD B Bookmarks P Path History C Copies │ 33 pt
-│ ⌥⌘C Copy Path ⇧⌘G Go to Path K Connect M Merge  │ 33 pt
+│ ↑↓ Select ↩ Open 1–9 Direct esc Close        R │ 26 pt
+│ A ArchiCAD B Bookmarks P Path History C Copies │ 26 pt
+│ ⌥⌘C Copy Path ⇧⌘G Go to Folder M Merge         │ 26 pt
 └──────────────────────────────────────────────────┘
 ```
 
 Header: stack glyph 12 pt semibold secondary, "Apoché" 13 pt semibold, trailing context text
 11 pt secondary (`n instances` / result count), `⌘⌥A` 11 pt rounded tertiary, gear button.
 
-All three rows use one alignment rule: a keycap with a fixed minimum width, then a label, on a
-shared baseline, one spacing value. Row 1 is hints only. Row 2 and row 3 are **buttons** styled
+All three rows use one alignment rule: a keycap in a fixed 44 pt column, then a label, centred
+in a 26 pt row, one spacing value; `HUDFooter.height` (78) is three of those rows. The active
+face lights its letter in the accent colour (with a glow) instead of drawing a dot. Row 1 is hints only. Row 2 and row 3 are **buttons** styled
 like the key caps, the active face highlighted with `.primary` + accent dot; `⌘1` is only
 rendered when Archicad is installed (see §7). `HUDFooter.height` (99) is the single source for
 the footer's height — `HUDModel.panelHeight` adds it.

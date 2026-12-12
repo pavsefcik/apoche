@@ -1,13 +1,18 @@
 import SwiftUI
 
-/// Three 33 pt footer rows, all on one alignment rule: a keycap of a fixed
-/// width, then a label, baseline-aligned, with one spacing value everywhere.
-/// The faces are a click bar in the middle row; the Finder commands that are
-/// **not** global shortcuts live in the bottom row so the panel can advertise
-/// them without claiming a key that other apps may own.
+/// Three compact footer rows: clipboard hints, faces, Finder commands.
+///
+/// One alignment rule everywhere: a keycap of fixed width, then a label, all
+/// centred in the row. Left-aligned groups start at the same x, right-aligned
+/// actions end at the same x — the earlier version mixed baselines and let each
+/// group size itself, which read as scattered.
 struct HUDFooter: View {
-    static let height: CGFloat = 99
-    static let rowHeight: CGFloat = 33
+    static let height: CGFloat = 78
+    static let rowHeight: CGFloat = 26
+
+    /// Width of the keycap column. Every row uses it, so labels line up even
+    /// when one combination is wider than another.
+    private static let capWidth: CGFloat = 44
 
     @ObservedObject var model: HUDModel
     let onSaveBookmark: () -> Void
@@ -27,21 +32,21 @@ struct HUDFooter: View {
     // MARK: Row 1 — navigation
 
     private var hintRow: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 14) {
-            hint("space", "Search")
+        HStack(spacing: 10) {
             hint("\u{2191}\u{2193}", "Select")
             hint("\u{21A9}", "Open")
+            hint("1\u{2013}9", "Direct")
             hint("esc", "Close")
-            Spacer(minLength: 8)
+            Spacer(minLength: 6)
             hint("R", "Reload")
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 12)
     }
 
     // MARK: Row 2 — faces + save
 
     private var modeRow: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             if model.archicadAvailable {
                 modeButton(.archicad)
             }
@@ -55,7 +60,7 @@ struct HUDFooter: View {
             .buttonStyle(.plain)
             .help("Save the current selection as a bookmark (S)")
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 12)
     }
 
     private func modeButton(_ mode: HUDModel.Mode) -> some View {
@@ -63,12 +68,7 @@ struct HUDFooter: View {
         return Button {
             model.selectMode(mode)
         } label: {
-            HStack(spacing: 4) {
-                keyed(mode.keyLabel, mode.title, active: active)
-                if active {
-                    Circle().fill(Color.accentColor).frame(width: 4, height: 4)
-                }
-            }
+            keyed(mode.keyLabel, mode.title, active: active)
         }
         .buttonStyle(.plain)
         .help("\(mode.title) (\(mode.letter), or \u{2318}\(mode.number))")
@@ -77,14 +77,13 @@ struct HUDFooter: View {
     // MARK: Row 3 — Finder commands
 
     private var actionRow: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 14) {
+        HStack(spacing: 10) {
             action("C", modifiers: "\u{2325}\u{2318}", "Copy Path", .copyPath)
-            action("G", modifiers: "\u{21E7}\u{2318}", "Go to Path", .goToFolder)
-            hint("K", "Connect")
+            action("G", modifiers: "\u{21E7}\u{2318}", "Go to Folder", .goToFolder)
             hint("M", "Merge All Finders")
-            Spacer(minLength: 8)
+            Spacer(minLength: 6)
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 12)
         .overlay(alignment: .top) {
             Rectangle().fill(Color.primary.opacity(0.05)).frame(height: 1)
         }
@@ -94,7 +93,7 @@ struct HUDFooter: View {
         Button {
             onFinderAction(action)
         } label: {
-            KeyedLabel(key: key, modifiers: modifiers, label: label)
+            keyed(key, label, active: false, modifiers: modifiers)
         }
         .buttonStyle(.plain)
         .help("\(modifiers)\(key) \u{2014} \(label)")
@@ -102,74 +101,31 @@ struct HUDFooter: View {
 
     // MARK: Shared pieces
 
-    /// One hint: keycap and label on the same baseline, same metrics as every
-    /// other hint so the row reads as a table instead of a sprinkle.
     private func hint(_ key: String, _ label: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 5) {
-            KeyCap(key: key, modifiers: "")
-            Text(label)
-                .font(.system(size: 10.5))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .fixedSize()
-        }
+        keyed(key, label, active: false)
     }
 
-    private func keyed(_ key: String, _ label: String, active: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 5) {
-            KeyCap(key: key, modifiers: "")
+    /// Keycap + label. The active face lights its letter up in the accent
+    /// colour instead of drawing a separate dot next to it.
+    private func keyed(_ key: String, _ label: String, active: Bool, modifiers: String = "") -> some View {
+        HStack(spacing: 5) {
+            Text(modifiers + key)
+                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .foregroundStyle(active ? Color.accentColor : Color.primary)
+                .shadow(color: active ? Color.accentColor.opacity(0.9) : .clear, radius: 4)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .frame(width: Self.capWidth, height: 16)
+                .background(
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(active ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.08))
+                )
+
             Text(label)
                 .font(.system(size: 10.5))
                 .foregroundStyle(active ? Color.primary : Color.secondary)
                 .lineLimit(1)
-                .minimumScaleFactor(0.85)
-        }
-    }
-}
-
-/// Keycap and label with a fixed keycap column, so every row lines up no matter
-/// how long the combination is.
-private struct KeyedLabel: View {
-    let key: String
-    let modifiers: String
-    let label: String
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 5) {
-            HStack(spacing: 0) {
-                Text(modifiers)
-                Text(key)
-            }
-            .font(.system(size: 10, weight: .semibold, design: .rounded))
-            .foregroundStyle(.primary)
-            .fixedSize()
-            .frame(minWidth: 34, alignment: .leading)
-            .padding(.horizontal, 3.5)
-            .padding(.vertical, 1)
-            .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.08)))
-
-            Text(label)
-                .font(.system(size: 10.5))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
                 .fixedSize()
         }
-    }
-}
-
-/// The one keycap shape the footer uses.
-private struct KeyCap: View {
-    let key: String
-    let modifiers: String
-
-    var body: some View {
-        (Text(modifiers) + Text(key))
-            .font(.system(size: 10, weight: .semibold, design: .rounded))
-            .foregroundStyle(.primary)
-            .fixedSize()
-            .frame(minWidth: 16, alignment: .center)
-            .padding(.horizontal, 3.5)
-            .padding(.vertical, 1)
-            .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.08)))
     }
 }

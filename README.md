@@ -32,7 +32,7 @@ see a different app each time.
 | Key | Action |
 | --- | --- |
 | `⌘⌥A` | open / close the HUD (global) |
-| `space` | arm the search field (the space is typed, so `New York` works) |
+| `space` | arm the search field (the space is typed, so `New York` works; backspace past the start leaves search mode) |
 | `⌘F` | same, for anyone who does not know the leader |
 | `A` `B` `P` `C` | Archicad · Bookmarks · Path History · Copy History |
 | `⌘1`–`⌘4`, `⌃Tab` | the same faces, natively |
@@ -40,11 +40,12 @@ see a different app each time.
 | `↩` | open / switch / commit |
 | `⌥↩` | open in the other container (new window ↔ new tab) |
 | `S` | save the current selection as a bookmark |
-| `K` / `M` | Connect to Server / Merge All Finders |
+| `1`–`9` | pick row n and open it |
+| `M` | Merge All Finders |
 | `R` | reload the current face |
 | `esc` | cancel editor, end delete mode, clear search, leave search mode, then close |
 | `⌥⌘C` | Copy Path in Finder (global, macOS's Copy as Pathname) |
-| `⇧⌘G` | Go to Path in Finder (Finder's own) |
+| `⇧⌘G` | Go to Folder (Finder's own) |
 
 **The panel is a list at rest.** Bare letters are commands only because the search
 field does not take the keyboard until `space` (or `⌘F`, or a click) arms it — so
@@ -144,8 +145,12 @@ focused. Escape steps back one level (editor → delete mode → filter → pane
   history, with the note that tabs need Accessibility.
 - **Bookmarks** — live counts with **Manage** (opens the Bookmarks face) and
   **Clear All** for the path and copy histories (confirmation required).
-- **HUD** — restore-last-face, Archicad RAM refresh interval and Launch at
-  Login.
+- **About** — version, "Created by Pavel Šefčík" with a link to
+  pavelsefcik.com.
+
+Permission rows are one line each: name, status and the button that fixes it —
+no explanatory paragraphs.
+- **HUD** — restore last face.
 - **Permissions** — the same live rows as onboarding.
 - **About** — app icon, `Apoché 0.2.0 (2)`, bundle id and the data folder.
 

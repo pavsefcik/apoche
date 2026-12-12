@@ -42,7 +42,7 @@ struct PathsView: View {
     private var header: some View {
         HStack(spacing: 12) {
             SearchField(
-                placeholder: L("Filter copied paths"),
+                placeholder: L("Press space to filter path history"),
                 text: $model.query,
                 focus: $searchFocused,
                 onSubmit: { model.commit() }
