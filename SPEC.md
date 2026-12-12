@@ -219,9 +219,10 @@ Empty state: "No running Archicad instance" + hint, as in ArchiHUD.
 ## 8. Finder extension
 
 Keep alt-right's Finder Sync: context menu, New File, Copy Path, Paste Path, Merge All Windows,
-Connect to Server. Renames: module `FinderSync`, `NSExtensionPrincipalClass`
-`FinderSync.FinderSync`, display name "Apoché", notification names `com.pavel.apoche.*`,
-URL scheme `apoche`, URL host names rebased.
+Connect to Server. Renames: module `ApocheFinderSync`, `NSExtensionPrincipalClass`
+`ApocheFinderSync.FinderSync`, display name "Apoché", notification names `com.pavel.apoche.*`,
+URL scheme `apoche`, URL host names rebased. The extension bundles its own `Localized.swift`
+(two `L` symbols cannot share one module).
 
 Removed global hotkeys: `⌥⌘B`, `⇧⌥⌘B`, `⌃⌘H`, `⌃⌘C`. Kept: `⌥⌘C` (copy path), `⇧⌥⌘G`
 (paste path), `⌃⌘M` (merge windows). One global hotkey added: `⌘⌥A` (HUD).
@@ -256,7 +257,9 @@ Reachable later from the menu-bar menu (Permissions…) and Settings.
 | --- | --- |
 | `--list` | print one line per running Archicad instance, exit 0 |
 | `--version` | print `Apoché 0.1.0 (1)`, exit 0 |
-| `--show <mode>` | launch, open the HUD in `archicad\|bookmarks\|paths\|copies`, keep running |
+| `--show <mode>` | implemented from M1 on. launch, open the HUD in `archicad\|bookmarks\|paths\|copies`, keep running |
+| `--demo-rows <n>` | with `--show archicad`: render `n` synthetic instances (layout QA only) |
+| `--menu-selftest` | print every Finder context-menu item the extension contributes |
 | `--selftest` | print `ok`/`FAIL` per check (bundle, signature, appex present, data dir, hotkey registered), exit non-zero on failure |
 | `--quit` | terminate a running instance |
 
