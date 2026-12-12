@@ -1,0 +1,4 @@
+/* App strings. The extension is a separate bundle with its own table. */
+"Quit Apoché" = "Quit Apoché";
+"Apoché" = "Apoché";
+"New File…" = "New File…";

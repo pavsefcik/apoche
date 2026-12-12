@@ -1,0 +1,115 @@
+import AppKit
+
+// CLI hooks run before NSApplication exists so they work in a plain shell
+// (scripts/smoke.sh drives them unattended).
+
+@discardableResult
+func runProcess(_ executable: String, _ arguments: [String]) -> (status: Int32, output: String) {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: executable)
+    process.arguments = arguments
+
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    process.standardError = pipe
+
+    do {
+        try process.run()
+    } catch {
+        return (127, error.localizedDescription)
+    }
+
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    return (process.terminationStatus, String(decoding: data, as: UTF8.self))
+}
+
+func dataDirectory() -> URL {
+    let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    return support.appendingPathComponent("Apoché", isDirectory: true)
+}
+
+func quitRunningCopies() {
+    let bundleIdentifier = Bundle.main.bundleIdentifier ?? "com.pavel.apoche"
+    for application in NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier)
+    where application.processIdentifier != getpid() {
+        application.terminate()
+    }
+}
+
+func runSelfTest() -> Bool {
+    var failures = 0
+
+    func check(_ name: String, _ passed: Bool, _ detail: String) {
+        print("\(passed ? "ok" : "FAIL")  \(name) \(detail)")
+        if !passed { failures += 1 }
+    }
+
+    let info = Bundle.main.infoDictionary ?? [:]
+    let bundleID = Bundle.main.bundleIdentifier ?? ""
+    let version = info["CFBundleShortVersionString"] as? String ?? ""
+    let build = info["CFBundleVersion"] as? String ?? ""
+
+    check("bundle id", bundleID == "com.pavel.apoche", bundleID)
+    check("version", version == "0.1.0" && build == "1", "\(version) (\(build))")
+
+    let bundlePath = Bundle.main.bundlePath
+    let signature = runProcess("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundlePath])
+    check("signature", signature.status == 0, signature.status == 0 ? bundlePath : signature.output.trimmingCharacters(in: .whitespacesAndNewlines))
+
+    let appex = URL(fileURLWithPath: bundlePath)
+        .appendingPathComponent("Contents/PlugIns/FinderSync.appex")
+    let appexBinary = appex.appendingPathComponent("Contents/MacOS/FinderSync")
+    let appexPresent = FileManager.default.fileExists(atPath: appexBinary.path)
+    check("appex", appexPresent, appex.path)
+
+    let directory = dataDirectory()
+    var dataDirectoryOK = true
+    do {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let probe = directory.appendingPathComponent(".selftest-\(getpid())")
+        try Data("probe".utf8).write(to: probe)
+        try FileManager.default.removeItem(at: probe)
+    } catch {
+        dataDirectoryOK = false
+    }
+    check("data dir", dataDirectoryOK, directory.path)
+
+    let identities = runProcess("/usr/bin/security", ["find-identity", "-p", "codesigning"])
+    let identityOK = identities.status == 0 && identities.output.contains("Apoche Local Signing")
+    check("signing identity", identityOK, "Apoche Local Signing")
+
+    return failures == 0
+}
+
+let arguments = CommandLine.arguments
+
+if arguments.contains("--version") {
+    print("Apoché 0.1.0 (1)")
+    exit(0)
+}
+
+if arguments.contains("--quit") {
+    quitRunningCopies()
+    exit(0)
+}
+
+if arguments.contains("--list") {
+    // Archicad discovery arrives with the HUD; the hook exists so scripts can
+    // call it from day one.
+    exit(0)
+}
+
+if arguments.contains("--selftest") {
+    exit(runSelfTest() ? 0 : 1)
+}
+
+// macOS 26 stamps SF Symbol images onto standard menu rows. This app supplies
+// its own rows and wants no automatic icon column, so switch the feature off
+// before NSApplication creates any menu.
+UserDefaults.standard.set(false, forKey: "NSMenuEnableActionImages")
+
+let application = NSApplication.shared
+let delegate = AppDelegate()
+application.delegate = delegate
+application.run()
