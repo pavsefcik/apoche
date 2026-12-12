@@ -3,6 +3,12 @@ import AppKit
 // CLI hooks run before NSApplication exists so they work in a plain shell
 // (scripts/smoke.sh drives them unattended).
 
+/// Options that make the app open the HUD on launch for scripted layout QA.
+struct LaunchOptions {
+    static var showMode: HUDModel.Mode?
+    static var demoRows: Int?
+}
+
 @discardableResult
 func runProcess(_ executable: String, _ arguments: [String]) -> (status: Int32, output: String) {
     let process = Process()
@@ -22,6 +28,15 @@ func runProcess(_ executable: String, _ arguments: [String]) -> (status: Int32, 
     let data = pipe.fileHandleForReading.readDataToEndOfFile()
     process.waitUntilExit()
     return (process.terminationStatus, String(decoding: data, as: UTF8.self))
+}
+
+/// Value following `flag`, so `--show archicad` can be parsed without a
+/// dependency on ArgumentParser.
+func argumentValue(_ flag: String, in arguments: [String]) -> String? {
+    guard let index = arguments.firstIndex(of: flag),
+          arguments.indices.contains(index + 1)
+    else { return nil }
+    return arguments[index + 1]
 }
 
 func dataDirectory() -> URL {
@@ -79,6 +94,15 @@ func runSelfTest() -> Bool {
     let identityOK = identities.status == 0 && identities.output.contains("Apoche Local Signing")
     check("signing identity", identityOK, "Apoche Local Signing")
 
+    // The HUD panel is built from the same code the app uses, so a broken
+    // configuration fails here instead of only in a screenshot.
+    _ = NSApplication.shared
+    let hud = HUDController(demoRows: nil)
+    check("hud panel", hud.panelIsConfigured(), "borderless nonactivating floating HUD panel")
+
+    let combo = Settings.shared.launcher
+    check("hotkey", GlobalHotKey.isAvailable(combo), combo.display)
+
     return failures == 0
 }
 
@@ -95,13 +119,27 @@ if arguments.contains("--quit") {
 }
 
 if arguments.contains("--list") {
-    // Archicad discovery arrives with the HUD; the hook exists so scripts can
-    // call it from day one.
+    let instances = Archicad.instances()
+    for instance in instances {
+        print("\(instance.pid)\t\(instance.project)\t\(instance.memoryLabel)")
+    }
     exit(0)
 }
 
 if arguments.contains("--selftest") {
     exit(runSelfTest() ? 0 : 1)
+}
+
+if let raw = argumentValue("--show", in: arguments) {
+    guard let mode = HUDModel.Mode(rawValue: raw) else {
+        FileHandle.standardError.write(Data("Unknown mode '\(raw)'; use archicad|bookmarks|paths|copies\n".utf8))
+        exit(2)
+    }
+    LaunchOptions.showMode = mode
+}
+
+if let raw = argumentValue("--demo-rows", in: arguments), let rows = Int(raw) {
+    LaunchOptions.demoRows = max(rows, 0)
 }
 
 // macOS 26 stamps SF Symbol images onto standard menu rows. This app supplies

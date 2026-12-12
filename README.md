@@ -4,9 +4,11 @@ A macOS menu-bar HUD that merges [Alt Right](../alt-right) and
 [ArchiHUD](../archihud): one `⌘⌥A` panel with Archicad instances, bookmarks,
 path history and copy history, plus Alt Right's Finder Sync extension.
 
-`SPEC.md` is the source of truth. Stage M0 (this tree) is the scaffold: app and
-extension build and install with scripts, the menu-bar item exists, the icon is
-generated, and Alt Right's data can be migrated. The HUD itself lands next.
+`SPEC.md` is the source of truth. The app currently has the single HUD panel
+with the Archicad face; the bookmark, path-history and copy-history faces are
+placeholders until their port lands. The Finder Sync extension is still a
+skeleton. `⌘⌥A` (or a left click on the status item) toggles the HUD; right
+click shows the menu.
 
 ## Requirements
 
@@ -33,6 +35,29 @@ Alt Right data is copied (never moved, never overwritten) by:
 ```sh
 ./scripts/migrate.sh
 ```
+
+## HUD
+
+One `NSPanel` hosts every face: header (43 pt), one hairline, content, two
+33 pt footer rows. The Archicad face is 480 pt wide and grows by 56 pt per
+instance; the other faces are 600 × 590. `↑↓`/`jk` move, `↩` switches, `1–9`
+pick directly, `esc` closes, `r` reloads, and `A B P C` switch modes while no
+search field has focus (`⌥A ⌥B ⌥P ⌥C` always do). The panel closes on `esc`,
+`⌘⌥A`, a click outside, or when another app comes forward, and restores the
+previous app's focus.
+
+## Test hooks
+
+```sh
+build/Apoché.app/Contents/MacOS/Apoche --version       # Apoché 0.1.0 (1)
+build/Apoché.app/Contents/MacOS/Apoche --selftest      # bundle, signature, appex, data, HUD, hotkey
+build/Apoché.app/Contents/MacOS/Apoche --list          # running Archicad instances
+build/Apoché.app/Contents/MacOS/Apoche --show archicad --demo-rows 3
+build/Apoché.app/Contents/MacOS/Apoche --quit
+```
+
+`--demo-rows` renders synthetic instances for layout QA on machines without
+Archicad; the usual `--show <mode>` keeps the app running with the HUD open.
 
 ## Permissions
 

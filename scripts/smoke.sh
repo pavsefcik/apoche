@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Unattended, re-runnable end-to-end check: build, signature, CLI hooks, launch,
-# screenshot. Exits non-zero if any step fails.
+# Unattended, re-runnable end-to-end check: build, signature, CLI hooks, HUD
+# faces, screenshots. Exits non-zero if any step fails.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -15,6 +15,29 @@ FAILED=""
 
 pass() { echo "PASS  $1"; PASS=$((PASS + 1)); }
 fail() { echo "FAIL  $1"; FAIL=$((FAIL + 1)); FAILED="$FAILED$1; "; }
+
+# Capture the HUD in one mode. Archicad uses synthetic rows so the shot is
+# meaningful on machines without Archicad installed.
+capture_face() {
+  local mode="$1"
+  local extra=()
+  [ "$mode" = "archicad" ] && extra=(--demo-rows 3)
+
+  "$BINARY" --quit >/dev/null 2>&1
+  sleep 0.4
+  "$BINARY" --show "$mode" ${extra[@]+"${extra[@]}"} >/dev/null 2>&1 &
+  local pid=$!
+  disown "$pid" 2>/dev/null
+  sleep 1.5
+  rm -f "/tmp/apoche-$mode.png"
+  if screencapture -x "/tmp/apoche-$mode.png" && [ -s "/tmp/apoche-$mode.png" ]; then
+    pass "hud $mode"
+  else
+    fail "hud $mode"
+  fi
+  "$BINARY" --quit >/dev/null 2>&1
+  sleep 0.3
+}
 
 echo "===== build.sh"
 if ./build.sh; then pass "build"; else fail "build"; fi
@@ -46,27 +69,33 @@ echo "===== --selftest"
 if "$BINARY" --selftest; then pass "--selftest"; else fail "--selftest"; fi
 
 echo
-echo "===== launch"
-"$BINARY" --quit >/dev/null 2>&1 || true
+echo "===== --list"
+if "$BINARY" --list >/dev/null 2>&1; then pass "--list"; else fail "--list"; fi
+
+echo
+echo "===== menu bar"
+"$BINARY" --quit >/dev/null 2>&1
+sleep 0.4
 if open "$APP"; then
-  sleep 2
-  if pgrep -x Apoche >/dev/null 2>&1; then
-    pass "launch"
+  sleep 1.5
+  if pgrep -x Apoche >/dev/null 2>&1; then pass "launch"; else fail "launch"; fi
+  rm -f "$SHOT"
+  if screencapture -x "$SHOT" && [ -s "$SHOT" ]; then
+    pass "screencapture $SHOT"
   else
-    fail "launch"
+    fail "screencapture menubar"
   fi
 else
   fail "launch"
 fi
+"$BINARY" --quit >/dev/null 2>&1
+sleep 0.3
 
 echo
-echo "===== screencapture"
-rm -f "$SHOT"
-if screencapture -x "$SHOT" && [ -s "$SHOT" ]; then
-  pass "screencapture $SHOT"
-else
-  fail "screencapture"
-fi
+echo "===== HUD faces"
+for mode in archicad bookmarks paths copies; do
+  capture_face "$mode"
+done
 
 echo
 echo "===== summary"
