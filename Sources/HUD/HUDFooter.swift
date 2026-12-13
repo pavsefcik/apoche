@@ -19,6 +19,11 @@ struct HUDFooter: View {
     static let bottomInset: CGFloat = 5
     static let height: CGFloat = rowHeight * 2 + bottomInset
 
+    /// Row 1 rides two points below the centre of its cell. The hints read as
+    /// crowded against the divider above them; offsetting just this row buys the
+    /// gap without moving Row 2, the divider, or the footer's height.
+    static let hintRowOffset: CGFloat = 2
+
     /// Width of the keycap column. Every row uses it, so labels line up even
     /// when one combination is wider than another. 34, not 44: the widest cap is
     /// `space` at 30 and `⌥⌘C` at 28, and those ten points are what let row 1
@@ -31,7 +36,9 @@ struct HUDFooter: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            hintRow.frame(height: Self.rowHeight)
+            hintRow
+                .offset(y: Self.hintRowOffset)
+                .frame(height: Self.rowHeight)
             modeRow.frame(height: Self.rowHeight)
         }
         .padding(.bottom, Self.bottomInset)
