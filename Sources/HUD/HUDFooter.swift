@@ -52,7 +52,7 @@ struct HUDFooter: View {
             // `N` creates a file in Finder's folder from any face; `R Reload`
             // still reloads the window list, but it lives in that face's action
             // bar so this row stays one width for all four faces.
-            hint("N", "New File")
+            newFileHint
             Spacer(minLength: 6)
             // The right edge belongs to Finder's own combination, always:
             // it is the one entry here the HUD does not run, so it reads as a
@@ -65,6 +65,19 @@ struct HUDFooter: View {
     /// Finder's own Copy as Pathname: listed, never run, never registered.
     private var copyPathHint: some View {
         hint("C", "Copy Path in Finder", modifiers: "\u{2325}\u{2318}")
+    }
+
+    /// `N New File` is the one hint on this row that is also a button: the
+    /// picker it names is a HUD command, so the hint itself opens it. It lights
+    /// up while the picker is up, the same accent the face buttons use.
+    private var newFileHint: some View {
+        Button {
+            model.beginNewFilePicker()
+        } label: {
+            keyed("N", "New File", active: model.isPickingNewFile)
+        }
+        .buttonStyle(.plain)
+        .help(L("N \u{2014} New File"))
     }
 
     // MARK: Row 2 — faces + merge
