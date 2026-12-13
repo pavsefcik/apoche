@@ -35,7 +35,7 @@ func runProcess(_ executable: String, _ arguments: [String]) -> (status: Int32, 
     return (process.terminationStatus, String(decoding: data, as: UTF8.self))
 }
 
-/// Value following `flag`, so `--show archicad` can be parsed without a
+/// Value following `flag`, so `--show apps` can be parsed without a
 /// dependency on ArgumentParser.
 func argumentValue(_ flag: String, in arguments: [String]) -> String? {
     guard let index = arguments.firstIndex(of: flag),
@@ -54,40 +54,6 @@ func quitRunningCopies() {
     where application.processIdentifier != getpid() {
         application.terminate()
     }
-}
-
-/// Prints the Finder context menu the extension contributes. The descriptors
-/// come from `FinderMenu`, which is compiled into both targets, so this is the
-/// same list the extension turns into NSMenu items.
-func runMenuSelfTest() -> Bool {
-    var flat: [FinderMenuItem] = []
-
-    func walk(_ items: [FinderMenuItem], indent: String) {
-        for item in items {
-            print("\(indent)\(item.title) — \(item.action.rawValue)")
-            flat.append(item)
-            walk(item.children, indent: indent + "  ")
-        }
-    }
-
-    print(FinderMenu.title)
-    walk(FinderMenu.items, indent: "  ")
-
-    let text = ([FinderMenu.title] + flat.flatMap { [$0.title, $0.action.rawValue] })
-        .joined(separator: "\n")
-        .lowercased()
-    let rebranded = !text.contains("alt right") && !text.contains("altright")
-
-    if flat.isEmpty {
-        print("FAIL  menu is empty")
-        return false
-    }
-    if !rebranded {
-        print("FAIL  menu contains an Alt Right string")
-        return false
-    }
-    print("· \(flat.count) menu items")
-    return true
 }
 
 @MainActor
@@ -118,17 +84,11 @@ func runSelfTest() -> Bool {
     let build = info["CFBundleVersion"] as? String ?? ""
 
     check("bundle id", bundleID == "com.pavel.apoche", bundleID)
-    check("version", version == "0.2.2" && build == "4", "\(version) (\(build))")
+    check("version", version == "0.201.0" && build == "5", "\(version) (\(build))")
 
     let bundlePath = Bundle.main.bundlePath
     let signature = runProcess("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundlePath])
     check("signature", signature.status == 0, signature.status == 0 ? bundlePath : signature.output.trimmingCharacters(in: .whitespacesAndNewlines))
-
-    let appex = URL(fileURLWithPath: bundlePath)
-        .appendingPathComponent("Contents/PlugIns/FinderSync.appex")
-    let appexBinary = appex.appendingPathComponent("Contents/MacOS/FinderSync")
-    let appexPresent = FileManager.default.fileExists(atPath: appexBinary.path)
-    check("appex", appexPresent, appex.path)
 
     let directory = dataDirectory()
     var dataDirectoryOK = true
@@ -170,6 +130,17 @@ func runSelfTest() -> Bool {
     _ = NSApplication.shared
     let hud = HUDController(demoRows: nil)
     check("hud panel", hud.panelIsConfigured(), "borderless nonactivating floating HUD panel")
+
+    // The faces: the window list always exists and owns the `A` key, and the
+    // other three keep their numbers so `⌘1…⌘4` never shift.
+    let modes = HUDModel.Mode.allCases
+    check("faces",
+          modes.map(\.rawValue) == ["apps", "bookmarks", "paths", "copies"]
+            && modes.map(\.number) == [1, 2, 3, 4]
+            && HUDModel.Mode.apps.title == "Apps"
+            && HUDModel.Mode.apps.letter == "A"
+            && HUDModel.Mode.stored("archicad") == .apps,
+          modes.map { "\($0.number) \($0.letter) \($0.title)" }.joined(separator: " · "))
 
     let combo = Settings.shared.launcher
     check("hotkey", GlobalHotKey.isAvailable(combo), combo.display)
@@ -327,7 +298,7 @@ func runSelfTest() -> Bool {
     // mode (the list has the keys), and the space leader arms the search field.
     let frontmostBefore = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
     print("· frontmost before: \(frontmostBefore)")
-    for mode in [HUDModel.Mode.archicad, .bookmarks, .paths, .copies] {
+    for mode in [HUDModel.Mode.apps, .bookmarks, .paths, .copies] {
         hud.show(mode: mode)
         RunLoop.main.run(until: Date().addingTimeInterval(1.1))
         if let geometry = hud.geometryReport() {
@@ -338,6 +309,9 @@ func runSelfTest() -> Bool {
             // The width is fixed, so a face that wanted more cannot grow it.
             check("fixed width \(mode.rawValue)", geometry.panel.width == 640,
                   "\(Int(geometry.panel.width)) pt")
+            // Every face shares the list height now; the window list scrolls.
+            check("fixed height \(mode.rawValue)", geometry.panel.height == 581,
+                  "\(Int(geometry.panel.height)) pt")
         }
 
         if let report = focusLater() {
@@ -348,17 +322,17 @@ func runSelfTest() -> Bool {
             check("focus \(mode.rawValue)", false, "panel missing")
         }
 
-        // The space leader: space arms the field and types nothing, a letter
-        // arms it with itself, and one backspace from the empty field leaves
-        // search mode again. The Archicad face has no filter, so there is
-        // nothing to arm there.
-        guard mode != .archicad else {
-            hud.hide(restoringFocus: true)
-            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-            continue
-        }
+        // Only space arms the filter now: a bare letter at rest is swallowed.
         hud.resetSearchForTests()
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        hud.performTestKeys(["z", "u"])
+        RunLoop.main.run(until: Date().addingTimeInterval(1.4))
+        let idle = hud.searchState()
+        check("letter does not arm \(mode.rawValue)",
+              !idle.armed && idle.text.isEmpty,
+              "armed=\(idle.armed) text=\(idle.text.debugDescription)")
+
+        // Space arms the field and types nothing.
         hud.performTestKeys(["space"])
         RunLoop.main.run(until: Date().addingTimeInterval(0.9))
         if let report = hud.focusReport() {
@@ -373,35 +347,29 @@ func runSelfTest() -> Bool {
               armed.armed && armed.text.isEmpty,
               "armed=\(armed.armed) text=\(armed.text.debugDescription)")
 
-        hud.performTestKeys(["backspace"])
-        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
-        let backspaceDisarmed = hud.searchState()
-        check("backspace leaves search \(mode.rawValue)",
-              !backspaceDisarmed.armed,
-              "armed=\(backspaceDisarmed.armed) text=\(backspaceDisarmed.text.debugDescription)")
-
-        hud.performTestKeys(["d"])
-        RunLoop.main.run(until: Date().addingTimeInterval(0.9))
-        let typed = hud.searchState()
-        check("letter starts search \(mode.rawValue)",
-              typed.armed && typed.text == "d",
-              "armed=\(typed.armed) text=\(typed.text.debugDescription)")
-
-        // The caret has to end up after the arming letter, so typing continues
-        // in the field rather than in front of it.
-        hud.performTestKeys(["b"])
-        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
-        check("typing continues \(mode.rawValue)",
+        // Once armed, the same letters type into the field.
+        hud.performTestKeys(["d", "b"])
+        RunLoop.main.run(until: Date().addingTimeInterval(1.4))
+        check("typing after space \(mode.rawValue)",
               hud.searchState().text == "db",
               "text=\(hud.searchState().text.debugDescription)")
 
         // With text in the field backspace edits, and does not leave search mode.
         hud.performTestKeys(["backspace"])
-        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.9))
         let edited = hud.searchState()
         check("backspace edits \(mode.rawValue)",
               edited.armed && edited.text == "d",
               "armed=\(edited.armed) text=\(edited.text.debugDescription)")
+
+        // The first press deletes “d”; the second meets an empty field and
+        // leaves search mode in one press, as before.
+        hud.performTestKeys(["backspace", "backspace"])
+        RunLoop.main.run(until: Date().addingTimeInterval(1.4))
+        let backspaceDisarmed = hud.searchState()
+        check("backspace leaves search \(mode.rawValue)",
+              !backspaceDisarmed.armed,
+              "armed=\(backspaceDisarmed.armed) text=\(backspaceDisarmed.text.debugDescription)")
 
         hud.performTestKeys(["tab"])
         RunLoop.main.run(until: Date().addingTimeInterval(0.7))
@@ -429,7 +397,7 @@ func runSelfTest() -> Bool {
 let arguments = CommandLine.arguments
 
 if arguments.contains("--version") {
-    print("Apoché 0.2.2 (4)")
+    print("Apoché 0.201.0 (5)")
     exit(0)
 }
 
@@ -444,10 +412,6 @@ if arguments.contains("--list") {
         print("\(instance.pid)\t\(instance.project)\t\(instance.memoryLabel)")
     }
     exit(0)
-}
-
-if arguments.contains("--menu-selftest") {
-    exit(runMenuSelfTest() ? 0 : 1)
 }
 
 // QA hook for the first-launch window: clear `apoche.onboarded` so the next
@@ -465,8 +429,8 @@ if arguments.contains("--selftest") {
 }
 
 if let raw = argumentValue("--show", in: arguments) {
-    guard let mode = HUDModel.Mode(rawValue: raw) else {
-        FileHandle.standardError.write(Data("Unknown mode '\(raw)'; use archicad|bookmarks|paths|copies\n".utf8))
+    guard let mode = HUDModel.Mode.stored(raw) else {
+        FileHandle.standardError.write(Data("Unknown mode '\(raw)'; use apps|bookmarks|paths|copies\n".utf8))
         exit(2)
     }
     LaunchOptions.showMode = mode

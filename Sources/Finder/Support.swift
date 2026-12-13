@@ -144,12 +144,51 @@ struct SearchField: View {
 /// History the selected row), so the label says which. No `+` glyph — the key
 /// cap is the only ornament, and `+` read as "add another" on a face that also
 /// has `+`-less actions next to it.
-struct BookmarkActionLabel: View {
+/// The footer's keycap + label: one 10 pt semibold rounded cap in a fixed
+/// column, a 10.5 pt label. Also used by action bars that want a hint rather
+/// than a bordered button.
+struct HUDKeyHint: View {
+    let key: String
+    let label: String
+    var active = false
+    var modifiers = ""
+    var capWidth: CGFloat = 34
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Text(modifiers + key)
+                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .foregroundStyle(active ? Color.accentColor : Color.primary)
+                .shadow(color: active ? Color.accentColor.opacity(0.9) : .clear, radius: 4)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .frame(width: capWidth, height: 16)
+                .background(
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(active ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.08))
+                )
+
+            Text(label)
+                .font(.system(size: 10.5))
+                .foregroundStyle(active ? Color.primary : Color.secondary)
+                .lineLimit(1)
+                // A safety net, not a design: the row is measured to fit at full
+                // size, and a longer localisation scales down instead of
+                // clipping against the panel's fixed width.
+                .minimumScaleFactor(0.85)
+        }
+    }
+}
+
+/// `[S] Add from Finder` / `[S] Bookmark` / `[R] Reload` — an action-bar button
+/// with its key. Same key cap in the same place, different words per face.
+struct KeyedActionLabel: View {
+    let key: String
     let title: String
 
     var body: some View {
         HStack(spacing: 5) {
-            Text("S")
+            Text(key)
                 .font(.system(size: 9.5, weight: .semibold, design: .rounded))
                 .frame(width: 14, height: 14)
                 .background(
@@ -159,6 +198,14 @@ struct BookmarkActionLabel: View {
 
             Text(title)
         }
+    }
+}
+
+struct BookmarkActionLabel: View {
+    let title: String
+
+    var body: some View {
+        KeyedActionLabel(key: "S", title: title)
     }
 }
 

@@ -74,11 +74,6 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
                 PermissionRows(model: permissions)
                 HStack(spacing: 10) {
-                    Button("Finder Extensions…") {
-                        Permissions.openExtensionsSettings()
-                    }
-                    .controlSize(.small)
-                    .help("Enable Apoché's Finder extension in Login Items & Extensions")
                     Spacer()
                     Button("Show Onboarding…", action: onShowOnboarding)
                         .controlSize(.small)

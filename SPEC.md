@@ -13,12 +13,12 @@ when this file is silent, the two source repos are the reference.
 | | |
 | --- | --- |
 | Display name | **Apoché** (accent kept in every user-visible string) |
-| Version | **0.2.2** (`CFBundleShortVersionString`), build 4 |
+| Version | **0.201.0** (`CFBundleShortVersionString`), build 5 |
 | Deployment floor | **macOS 26.0** (`-target arm64-apple-macos26.0`) |
 | Build | `swiftc` + scripts only — **no `.xcodeproj`, no `xcodebuild`** |
 | Swift language mode | `-swift-version 5` (ports 9k lines of existing code; do not migrate to 6 now) |
 | App kind | `LSUIElement`, menu-bar only, no Dock icon |
-| Bundle IDs | app `com.pavel.apoche` · extension `com.pavel.apoche.FinderSync` |
+| Bundle ID | `com.pavel.apoche` |
 | URL scheme | `apoche://` |
 | Signing identity | `Apoche Local Signing` (self-signed, repo-local keychain) |
 | Data dir | `~/Library/Application Support/Apoché/` |
@@ -36,14 +36,12 @@ apoche/
     main.swift
     AppDelegate.swift
     HUD/HUDPanel.swift  HUDController.swift  HUDModel.swift  HUDView.swift  HUDFooter.swift
-    HUD/ArchicadView.swift  BookmarksView.swift  PathsView.swift  CopiesView.swift
+    HUD/AppsView.swift  AppsPanelModel.swift  BookmarksView.swift  PathsView.swift  CopiesView.swift
     Bookmarks/…        (ported from alt-right/AltRight/Bookmarks)
     QuickPanel/…       (ported face views; popover-specific code removed)
     Finder/…           (GlobalHotKeys, FinderActuator, NewFile, Permissions, Support)
     Archicad/…         (Archicad, ProcessMemory, TitleCache, KeyTap)
     Settings/…         (Settings, SettingsWindow, onboarding)
-  Extension/
-    FinderSync.swift  Info.plist  FinderSync.entitlements
   Resources/
     AppIcon.icns  Info.plist  en.lproj/Localizable.strings  icon-preview.png
   scripts/
@@ -58,19 +56,15 @@ apoche/
 
 `build.sh`
 1. `swiftc -O -swift-version 5 -target arm64-apple-macos26.0 -framework AppKit -framework SwiftUI -framework Carbon -framework ServiceManagement $(find Sources -name '*.swift') -o build/Apoché.app/Contents/MacOS/Apoche` (no globstar — macOS bash 3.2)
-2. compile the extension with `-application-extension -module-name ApocheFinderSync -framework FinderSync -framework Carbon -Xlinker -e -Xlinker _NSExtensionMain` into `build/Apoché.app/Contents/PlugIns/FinderSync.appex/Contents/MacOS/FinderSync`. **The module must not be called `FinderSync`** — it self-imports and hides `FIFinderSync`.
-3. write both `Info.plist`s (literal values, no `$(VAR)`), copy `AppIcon.icns`, `en.lproj`
-4. sign **inside-out**: `codesign --force --sign <identity> --entitlements Extension/FinderSync.entitlements` on the `.appex`, then on the `.app`
-5. fail loudly on any error; print the resulting paths
+2. write `Info.plist` (literal values, no `$(VAR)`), copy `AppIcon.icns`, `en.lproj`
+3. `codesign --force --sign <identity>` the app
+4. fail loudly on any error; print the resulting path
 
-Compiled into both targets: `NewFileType.swift`, `ShortcutConfig.swift`, `Shared/FinderMenu.swift`.
-`FinderAction.swift` is app-only: it references `AppDelegate.urlScheme`, which the extension does not
-have. The appex is sandboxed and cannot read `shortcuts.json`, so the distributed-notification cache
-in `ShortcutConfig` is load-bearing — keep it.
+There is no embedded appex: the Finder extension was removed when New File moved into the HUD.
 
-`install.sh`: build → quit running copy → `ditto` to `/Applications/Apoché.app` → remove other
-copies of the bundle id → `pluginkit -a …/FinderSync.appex` + `pluginkit -e use -i
-com.pavel.apoche.FinderSync` → `lsregister -f` the app → relaunch.
+`install.sh`: build → quit running copy → unregister any old Finder extension → `ditto` to
+`/Applications/Apoché.app` → remove other copies of the bundle id → `lsregister -f` the app →
+relaunch.
 
 `scripts/setup-signing.sh`: create `signing/Apoche.keychain-db` + self-signed codesigning cert.
 **Known trap:** macOS `/usr/bin/openssl` is LibreSSL and has no `pkcs12 -legacy`. Use
@@ -99,25 +93,26 @@ SwiftUI root over `VisualEffect(material: .hudWindow, blending: .behindWindow)`,
 Dimensions: **width is 640 for every face, fixed** — `HUDModel.width` is a constant and the
 window is never grown to fit its content, so a face or the inline editor can neither widen it
 nor knock it off centre. The SwiftUI root is framed to that width, so the content has to fit it.
-Heights: Archicad **43 + 1 + (15 + 56·n) + 83**, the other faces **43 + 1 + 480 + 83**.
+Height is the same for every face: **43 + 1 + 480 + 57 = 581**. The Apps face scrolls its
+window list instead of growing the panel with each row, exactly like the three list faces.
 Panel re-centres on the screen under the pointer, from the size actually applied. The size is applied in one step and
 **never animated**: interpolating the window while the SwiftUI tree re-lays out was read as the
 layout jumping on every face switch. `show()` sizes the panel before it is ordered in.
 
 ```
 ┌────────────────────────────────────────────────────────────────┐
-│ ⧉ Apoché                          4 instances   ⌘⌥A   ⚙        │ 43 pt
+│ ⧉ Apoché                          5 windows    ⌘⌥A   ⚙        │ 43 pt
 ├────────────────────────────────────────────────────────────────┤
 │ content                                                        │
 ├────────────────────────────────────────────────────────────────┤
-│ ↑↓ Move  space Search  ↩ Select  1–9 Direct  esc Close  R Reload   …   ⌥⌘C Copy Path in Finder │ 26 pt
-│ A ArchiCAD  B Bookmarks  P Path History  C Copy History  … M Merge All Finder Windows │ 26 pt
+│ ↑↓ Move  space Search  ↩ Select  1–9 Direct  esc Close  N New File   …   ⌥⌘C Copy Path in Finder │ 26 pt
+│ A Apps  B Bookmarks  P Path History  C Copy History  … M Merge All Finder Windows │ 26 pt
 │                                                                │ 5 pt inset
 └────────────────────────────────────────────────────────────────┘
 ```
 
 Header: stack glyph 12 pt semibold secondary, "Apoché" 13 pt semibold, trailing context text
-11 pt secondary (`n instances` / result count), `⌘⌥A` 11 pt rounded tertiary, gear button.
+11 pt secondary (`n windows` / result count), `⌘⌥A` 11 pt rounded tertiary, gear button.
 
 The footer is **two rows**, no third. Both use one alignment rule: a keycap in a fixed 34 pt
 column, then a label, centred in a 26 pt row; `HUDFooter.height` is two of those rows plus
@@ -125,8 +120,9 @@ column, then a label, centred in a 26 pt row; `HUDFooter.height` is two of those
 inserted below the rows: the inset is part of the height the window is sized from.
 
 - **Row 1** is hints from the left — `↑↓ Move`, `space Search`, `↩ Select`, `1–9 Direct`,
-  `esc Close`, and `R Reload` after them on the Archicad face — with `⌥⌘C Copy Path in Finder`
-  always right-aligned.
+  `esc Close`, `N New File` — with `⌥⌘C Copy Path in Finder` always right-aligned.
+  `R Reload` is *not* in this row: it is a command of the Apps face and lives in that face's
+  action bar, which keeps one row of the same width for all four faces.
   `← →` change face at rest but are **not** in the footer: the row has two edges and the Finder
   note owns one. (They are documented in §3 Keys; inside the field they move the caret.)
   It is the one entry the HUD does not run (Finder's own command, listed for reference, never
@@ -136,9 +132,9 @@ inserted below the rows: the inset is part of the height the window is sized fro
   action bar of the two faces that use it, and the active face lights its letter in the accent
   colour.
 - The 640 pt width is a hard budget. 34 pt keycaps and 6 pt row spacing are what fit both rows
-  at full size: row 1 ≈ 630 pt on the Archicad face (six hints plus the Finder note), row 2
-  ≈ 617 pt (`Merge All Finder Windows`). Labels carry `minimumScaleFactor(0.85)` as a net for
-  longer localisations, not as the default look.
+  at full size: row 1 ≈ 640 pt (six hints plus the Finder note), row 2 ≈ 617 pt
+  (`Merge All Finder Windows`). Labels carry `minimumScaleFactor(0.85)` as a net for longer
+  localisations, not as the default look.
 - `⇧⌘G Go to Folder` is not in the footer: it is Finder's, and it has no row to live in.
 
 `HUDFooter.height` is the single source for the footer's height — `HUDModel.panelHeight` adds it.
@@ -146,11 +142,12 @@ inserted below the rows: the inset is part of the height the window is sized fro
 ### Modes
 
 ```swift
-enum Mode: String, CaseIterable { case archicad, bookmarks, paths, copies }
+enum Mode: String, CaseIterable { case apps, bookmarks, paths, copies }
 ```
 
 `lastMode` in `UserDefaults` key `apoche.hudMode`; restored on the next `⌘⌥A`.
-If `lastMode == .archicad` and Archicad is not installed → fall back to `.bookmarks`.
+The first face used to be stored as `archicad`; that value is read back as `.apps`.
+The Apps face always exists, so no face can fall back to another.
 
 ### Keys
 
@@ -158,23 +155,26 @@ The panel is a list at rest and a search field only after `space` (or `⌘F`, or
 it. That is what lets bare letters be commands without eating a keystroke: nothing is typed
 until the field is armed, and switching faces never deletes what you typed.
 
+**Only `space` and `⌘F` arm the field.** A bare letter that is not a command does nothing at
+rest and is swallowed silently — it neither arms the filter nor types its first character.
+
 Arming and leaving search mode are **silent**: a key that the HUD consumes is swallowed by the
 local key monitor, and one it lets through must be handled by the responder chain — an
-unhandled `keyDown` is what AppKit answers with the alert sound. Hence `space` and the arming
-letter are consumed (and the letter re-delivered to the field once it owns the keyboard),
-backspace at rest is consumed, and `⌫` from an empty field disarms in **one** press.
+unhandled `keyDown` is what AppKit answers with the alert sound. Hence `space` is consumed,
+backspace at rest is consumed, unhandled printable keys are consumed, and `⌫` from an empty
+field disarms in **one** press.
 
 | Key | Action |
 | --- | --- |
 | `⌘⌥A` (global) | open HUD / close if open |
 | `space` / `⌘F` | arm the search field (nothing is typed; a click on the field arms it too) |
-| `A` `B` `P` `C` | faces, only while the field is not armed |
+| `A` `B` `P` `C` | faces: Apps, Bookmarks, Path History, Copy History — only while the field is not armed |
 | `S` | save bookmark — only on the Bookmarks and Path History faces (§5) |
 | `M` `1–9` | merge Finders, pick row n |
-| `R` | reload the instance list — Archicad face only |
+| `N` | New File — choose Markdown / plain text / rich text / CSV, write it in Finder's folder |
+| `R` | reload the window list — Apps face only |
 | `↑ ↓` / `fn`-arrows | move selection |
 | `← →` | previous / next face at rest (inside the search field they move the caret) |
-| `← →` | previous / next face at rest; caret inside the field |
 | `⌘1…⌘4`, `⇥` / `⇧⇥` | switch face (like a Settings tab), in either mode |
 | `⌫` | from an empty field, leave search mode; with text, delete a character |
 | `↩` | open / switch / commit |
@@ -190,6 +190,11 @@ backspace at rest is consumed, and `⌫` from an empty field disarms in **one** 
 search field has focus. The HUD runs exactly one Finder command of its own (`M`, Merge All
 Finders); `⌥⌘C` and `⇧⌘G` are Finder's, shown in the footer but neither registered globally nor
 run from the panel. The only global combination Apoché registers is `⌘⌥A`.
+
+`N` opens a four-format picker floating just above the footer's `N New File` hint (centred on
+it): `↑`/`↓` move the selection, `↩` creates the highlighted format, `M`/`P`/`R`/`C` or `1–4`
+pick one directly, a click picks one, and `esc` — or any other key — dismisses it without
+creating anything.
 
 ### Behaviour
 
@@ -211,7 +216,7 @@ no popover chrome). Feature set is unchanged from today's Alt Right panel; the f
 mode-nav buttons are replaced by the HUD mode bar, so drop `ModeNavButtons`.
 
 **Every list row starts with its 1–9 shortcut** (`RowBadge`): a 22 pt circle, SF rounded
-semibold 11 — the same token the Archicad face always had — drawn in the slot the row's icon
+semibold 11 — the same token the Apps face always had — drawn in the slot the row's icon
 used to fill. The icons are gone at rest; the number answers "which key opens this?". **Under
 the pointer the badge swaps to the row's icon** (folder/file/globe/net for bookmarks, the clock
 for paths, the document — or a palette for a copied colour — for copies), so "what is this?"
@@ -222,6 +227,8 @@ the same x. In the Bookmarks face's delete mode the checkbox owns that slot inst
 The number is the row's position in the **visible** list — the same array `selectAndCommit`
 reads — so "3" is the third row on screen with whatever filter and sort are active. A copied
 colour puts its swatch at the opposite edge (right), since the left one belongs to the number.
+The Apps face adds the owning application's icon between the number and the text: on a list that
+mixes every app, the icon is the fastest reading, and it never swaps away on hover.
 
 1. **Bookmarks** — search, sort (relevance/name/recent), pin, inline add/edit/delete
    multi-select, open. Port `QuickPanelModel` + `BookmarkStore` + `BookmarkEditorView` +
@@ -230,9 +237,9 @@ colour puts its swatch at the opposite edge (right), since the left one belongs 
    Filter, Copy, Open, `[S] Bookmark`, Delete, Clear All.
 3. **Copy History** — `CopyHistoryStore` + `CopyHistoryPanelModel` + `CopyHistoryPanelView`.
    Colour/NCS/RAL swatches, tooltips, right-click actions.
-4. **ArchiCAD** — see §7.
+4. **Apps** — see §7: every open window, Archicad pinned on top.
 
-Search field: focused on open for faces 1–3; not present on the Archicad face.
+Search field: focused on open for all four faces; the Apps face gets it when the list does.
 
 ---
 
@@ -247,9 +254,9 @@ the list with the new row selected and focused). Prefill:
 | Bookmarks | Finder selection (only when the app before the HUD was Finder) → last picked path → clipboard path — the same as its `[S] Add from Finder` button |
 | Paths | the selected row's path — the same as its `[S] Bookmark` button |
 
-Archicad and Copy History have **no** `S`: the footer carries no key for it, and bookmarking a
-copy stays the row's own Bookmark action. There, `s` is an ordinary character that arms the
-search.
+Apps and Copy History have **no** `S`: the footer carries no key for it, and bookmarking a
+copy stays the row's own Bookmark action. There, `s` is an ordinary character that does
+nothing at rest and types once the field is armed.
 
 Both faces draw the shortcut inside their action-bar button, with their own words — `[S] Add
 from Finder` and `[S] Bookmark`, one shared `BookmarkActionLabel` and no `+` glyph — so the key
@@ -274,8 +281,8 @@ Check for Updates…
 Quit Apoché                         ⌘Q
 ```
 
-Nothing else: the Archicad instance list, the face shortcuts and "Permissions…" were removed.
-Instances are the HUD's Archicad face; permissions are a card in Settings and in onboarding.
+Nothing else: the window list, the face shortcuts and "Permissions…" were removed.
+Instances are the HUD's Apps face; permissions are a card in Settings and in onboarding.
 
 The menu is `statusItem.menu` with `menuNeedsUpdate`, **not** `popUp(positioning:at:in:)`: the
 manual popUp made macOS draw its chrome into the row the first item occupies, so "Open the HUD"
@@ -291,42 +298,61 @@ ArchiHUD's status item used the bare symbol and let the menu bar size it, and th
 
 ---
 
-## 7. Archicad face
+## 7. Apps face
 
-Port `Sources/Archicad.swift`, `ProcessMemory.swift`, `TitleCache.swift` from ArchiHUD
-essentially unchanged: discovery by `com.graphisoft.archicad*` / name contains "archicad",
-AX window titles excluding palette titles, cross-Space `TitleCache`, optional Screen Recording
-for other Spaces, RAM totals including helper processes, 2 s refresh while the HUD is open,
-activation that raises the document window.
+A window switcher, not just an Archicad instance list. Archicad's instances stay pinned at the
+top when the app runs; every other ordinary app's windows follow, frontmost first.
 
-`Archicad.isInstalled` = an Archicad `.app` exists on disk (LaunchServices query for
-`com.graphisoft.archicad*`, or `/Applications` scan). This — not "is running" — decides whether
-the face exists at all: `HUDModel.archicadAvailable` is `archicadInstalled || demoRows != nil`,
-and it gates the footer button, the bare letter `A`, `⌘1`, the Tab/arrow cycle and `⌘1`'s
-number. The numbers do not shift without it (`⌘2` is Bookmarks with or without Archicad), and
-`⌘1` is swallowed rather than beeping. The installed check runs once at launch, so installing
-Archicad while Apoché runs takes effect on the next launch.
+**Rows.** One row per window, grouped by app. Each row is `[1–9 badge] [app icon 20 pt] [title /
+detail] [RAM]`; the detail line is `App · PID` (Archicad: workspace `·` PID), the RAM is the
+owning app's total including helper processes, and the green dot marks the frontmost app.
+Rows are 52 pt, radius 10, with the same selected fill and 3 pt leading bar as before. The list
+scrolls inside the fixed 480 pt content height; the panel never grows with the row count.
 
-Empty state: "No running Archicad instance" + hint, as in ArchiHUD.
+**Order.** Archicad instances first, in the existing project-name order. Then apps by the
+position of their frontmost window in the window-server list, and each app's windows in
+z-order, so "the app you just left" sits near the top. Windows AX cannot see (another Space, a
+hung app) come from `CGWindowListCopyWindowInfo`; their titles need Screen Recording, and
+without it they read "Untitled window" or collapse to one row for the app.
+
+**Discovery.** `AppWindows.scan()`: regular-activation apps except Apoché and helper bundles;
+one window-server pass for z-order and cross-Space windows; then one `kAXWindows` read per app
+with a **0.15 s** messaging timeout, standard windows preferred, at most 25 rows per app.
+Archicad keeps `Archicad.instances()` and its palette-title filtering unchanged.
+
+**Activation.** `AppWindows.activate`: unhide, activate with all windows, then after 0.30 s
+raise the matching AX window (clear `AXMinimized`, `AXRaise`, set `AXMain`), falling back to the
+app's largest window. Archicad still goes through `Archicad.activate(pid:)`, which raises its
+document window.
+
+**Refresh.** Scan on show, on switching to the face, and on `R`; the 2 s timer only re-reads
+memory (`ProcessMemory.totals`), because scanning every app's windows that often is wasteful.
+`R Reload` is a footer-style hint at the right of the face's 36 pt action bar, not in the
+footer itself.
+
+**Filter.** `space` arms the search field at the top, like the other three faces; matching is
+case/diacritic-insensitive over app name, title and detail, with every query word required.
+
+Empty states: "No windows open" + hint, "No matches" while filtering.
 
 ---
 
-## 8. Finder extension
+## 8. No Finder extension
 
-Keep alt-right's Finder Sync: context menu, New File, Copy Path, Paste Path, Merge All Windows,
-Connect to Server. Renames: module `ApocheFinderSync`, `NSExtensionPrincipalClass`
-`ApocheFinderSync.FinderSync`, display name "Apoché", notification names `com.pavel.apoche.*`,
-URL scheme `apoche`, URL host names rebased. The extension bundles its own `Localized.swift`
-(two `L` symbols cannot share one module).
+There is **no** Finder Sync extension any more. New File is the HUD's `N`, which asks for a
+format (Markdown, plain text, rich text, CSV) and writes into Finder's insertion folder through
+the app. The Finder context menu carries no Apoché items, so nothing has to be enabled in
+Login Items & Extensions for it.
 
 **No** global Finder shortcut is registered: `⌥⌘C` (Copy Path, macOS's own Copy as Pathname)
 and `⇧⌘G` are Finder's, and the footer only lists them. Registering `⌥⌘C` globally stole it from
 every other app (Archicad has its own `⌥⌘C`) and was redundant — `PasteboardWatcher` already
 records Finder's copy, so copy and path history stay complete without it. Merge stays the panel
-command `M`.
+command `M`. `HotKeyValidation` still reserves `⌥⌘C` so Settings cannot hand it out.
 
-`ShortcutConfig`/`ShortcutStore` now carry only Copy Path; `shortcuts.json`
-moves to `~/Library/Application Support/Apoché/shortcuts.json`.
+`ShortcutConfig`/`ShortcutStore` now carry only Copy Path; `shortcuts.json` lives in
+`~/Library/Application Support/Apoché/shortcuts.json`. The `apoche://` URL hosts the old
+extension used stay handled for compatibility, but nothing registers them.
 
 ---
 
@@ -357,8 +383,8 @@ cannot drift. Two rules that are not obvious and must not be "simplified" away:
 
 `AXIsProcessTrusted()` is one bit, but 27.3 can grant the override to a chosen subset of
 apps: trust is true while AX reads on the unpicked apps fail with `.apiDisabled`.
-`AccessibilityScope.probe()` therefore tests Finder and Archicad directly and the row shows
-**Limited** ("out of reach: Finder") instead of claiming a full grant.
+`AccessibilityScope.probe()` therefore tests Finder and the frontmost other app directly and the
+row shows **Limited** ("out of reach: Finder") instead of claiming a full grant.
 
 **Measured on 27.3:** `x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility`
 still lands directly on the renamed *System & App Protection Override* list, so one deep link
@@ -379,11 +405,10 @@ a permission line from a shell-spawned run.
 | Flag | Effect |
 | --- | --- |
 | `--list` | print one line per running Archicad instance, exit 0 |
-| `--version` | print `Apoché 0.2.2 (4)`, exit 0 |
-| `--show <mode>` | implemented from M1 on. launch, open the HUD in `archicad\|bookmarks\|paths\|copies`, keep running |
-| `--demo-rows <n>` | with `--show archicad`: render `n` synthetic instances (layout QA only) |
-| `--menu-selftest` | print every Finder context-menu item the extension contributes |
-| `--selftest` | must be run via LaunchServices for truthful permission values (see §10). print `ok`/`FAIL` per check (bundle, signature, appex present, data dir, hotkey registered, onboarding flag, AX trust, permission-pane vocabulary per OS version, accessibility scope, Screen Recording preflight, Automation → Finder state mapping, Login Item, migration fixtures), exit non-zero on failure. Never prompts for a permission. |
+| `--version` | print `Apoché 0.201.0 (5)`, exit 0 |
+| `--show <mode>` | launch, open the HUD in `apps\|bookmarks\|paths\|copies`, keep running (legacy `archicad` means `apps`) |
+| `--demo-rows <n>` | with `--show apps`: render `n` synthetic Archicad rows plus two app rows (layout QA only) |
+| `--selftest` | must be run via LaunchServices for truthful permission values (see §10). print `ok`/`FAIL` per check (bundle, signature, data dir, hotkey registered, onboarding flag, AX trust, permission-pane vocabulary per OS version, accessibility scope, Screen Recording preflight, Automation → Finder state mapping, Login Item, migration fixtures), exit non-zero on failure. Never prompts for a permission. |
 | `--reset-onboarding` | QA hook: clear `apoche.onboarded` so the next launch shows the first-run window; combine with `--selftest` to check the pending state |
 | `--no-onboarding` | keep the first-run window out of `--show` / scripted launches |
 | `--quit` | terminate a running instance |
@@ -400,13 +425,13 @@ Exit non-zero if any step fails. It must run unattended and be re-runnable.
 | --- | --- |
 | Panel radius | 16 continuous |
 | Hairline | `Color.white.opacity(0.12)` 1 pt |
-| Row height | Archicad 52, list rows as in alt-right |
-| Row number | 22 pt circle, leading slot: `primary.opacity(0.07)` with a secondary digit, accent fill with a white digit when selected; blank (no circle) above 9; checkbox instead in Bookmarks delete mode; the row's icon (accent 16% tile, accent glyph) while the row is hovered |
-| Row shape | List rows: radius 7, 10 pt horizontal / 6 pt vertical insets, accent 22% fill plus a 3 pt leading bar (28 pt high, 3 pt inset). Archicad rows: radius 10, 10 pt horizontal inset, 52 pt high, same accent fill and 3 pt leading bar |
-| Numbers | SF rounded semibold 11, 22×22 circle; every list row's leading slot (Archicad and the three list faces), blank above 9 |
+| Row height | Apps 52, list rows as in alt-right |
+| Row number | 22 pt circle, leading slot: `primary.opacity(0.07)` with a secondary digit, accent fill with a white digit when selected; blank (no circle) above 9; checkbox instead in Bookmarks delete mode; the row's icon (accent 16% tile, accent glyph) while the row is hovered; the Apps face adds the owning app's 20 pt icon after the number |
+| Row shape | List rows: radius 7, 10 pt horizontal / 6 pt vertical insets, accent 22% fill plus a 3 pt leading bar (28 pt high, 3 pt inset). Apps rows: radius 10, 10 pt horizontal inset, 52 pt high, 20 pt app icon, same accent fill and 3 pt leading bar |
+| Numbers | SF rounded semibold 11, 22×22 circle; every row's leading slot (Apps and the three list faces), blank above 9 |
 | Header | 43 pt, title 13 semibold, meta 11 secondary |
 | Footer | 2 × 26 pt rows + 5 pt bottom inset (57), 10.5 pt labels, key caps 10 semibold rounded on `primary.opacity(0.08)`, radius 4, 34 pt keycap column |
-| Accent | system accent; Archicad "currently front" dot = green |
+| Accent | system accent; frontmost app's dot = green |
 
 No new colours, gradients, or decorative chrome. The HUD must read as one app, not four tabs
 glued together.
@@ -425,13 +450,12 @@ glued together.
 
 ## 14. Definition of done
 
-1. `./build.sh` from a clean clone → signed app + embedded signed appex, no warnings that
-   matter, no Xcode.
+1. `./build.sh` from a clean clone → signed app, no warnings that matter, no Xcode.
 2. `./scripts/smoke.sh` green, screenshots of all four faces.
 3. `⌘⌥A` opens the HUD above a full-screen app on another Space; `esc` closes.
 4. All four faces work with the owner's real migrated data (bookmarks, ~19 KB of copies).
 5. `S` saves a bookmark from each face.
-6. Finder context menu and New File work from `/Applications/Apoché.app`.
+6. New File works from `/Applications/Apoché.app` through `N`, in all four formats.
 7. `⌥⌘B`, `⇧⌥⌘B`, `⌃⌘H`, `⌃⌘C` no longer registered; `⌘⌥A` is.
 8. `/Applications/Alt Right.app` and `/Applications/ArchiHUD.app` gone, Apoché running,
    Alt Right data folder intact for rollback.

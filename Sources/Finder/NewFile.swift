@@ -3,15 +3,18 @@ import AppKit
 /// Creates a blank file in the folder Finder is showing.
 @MainActor
 enum NewFileCreator {
-    /// Entry point from the menu-bar menu. The caller has already established
-    /// that the user came from Finder; this only finds the folder, writes the
-    /// file and hands the result back to Finder.
-    static func create(_ type: NewFileType, finderContext: NSRunningApplication?) {
-        guard finderContext?.bundleIdentifier == "com.apple.finder" else {
-            NSSound.beep()
-            return
-        }
+    /// Entry point for the `apoche://new-file` URL, which already knows the
+    /// folder. It never reveals: Finder is already showing that folder, and
+    /// activating it only steals focus (and opens a Desktop window for a
+    /// Desktop file).
+    static func create(_ type: NewFileType, in directory: URL) {
+        create(type, in: directory, reveal: false)
+    }
 
+    /// Entry point for the HUD's `N`. The user asked for a file explicitly, so
+    /// this does not require Finder to have been the app before the HUD: it
+    /// uses Finder's own insertion location and nothing else.
+    static func createFromHUD(_ type: NewFileType) {
         let location = FinderSelection.location()
         guard let directory = directory(from: location) else {
             showAlert(
@@ -19,22 +22,7 @@ enum NewFileCreator {
             )
             return
         }
-
-        create(
-            type,
-            in: directory,
-            // Putting a Desktop file on screen would open a Finder window even
-            // though the desktop is already visible.
-            reveal: !isDesktop(directory)
-        )
-    }
-
-    /// Entry point for the Finder extension, which already knows the folder the
-    /// user right-clicked (the desktop included) but cannot write there itself.
-    /// It never reveals: Finder is already showing that folder, and activating
-    /// it only steals focus (and opens a Desktop window for a Desktop file).
-    static func create(_ type: NewFileType, in directory: URL) {
-        create(type, in: directory, reveal: false)
+        create(type, in: directory, reveal: !isDesktop(directory))
     }
 
     private static func create(_ type: NewFileType, in directory: URL, reveal: Bool) {

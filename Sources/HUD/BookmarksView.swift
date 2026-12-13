@@ -22,9 +22,9 @@ struct BookmarksView: View {
             header
                 .frame(height: 50)
             content
-                .frame(height: bodyHeight - 86)
+                .frame(height: bodyHeight - 50 - HUDModel.actionBarHeight)
             actionBar
-                .frame(height: 36)
+                .frame(height: HUDModel.actionBarHeight)
         }
         .onChange(of: focusGeneration) { _, _ in
             focusSearchField()
@@ -280,8 +280,11 @@ struct BookmarksView: View {
             }
         }
         .padding(.horizontal, 14)
+        .frame(maxHeight: .infinity)
         .overlay(alignment: .top) {
-            Rectangle().fill(Color.primary.opacity(0.06)).frame(height: 1)
+            Rectangle().fill(Color.primary.opacity(0.06))
+                .frame(height: 1)
+                .padding(.top, HUDModel.actionBarDividerInset)
         }
     }
 

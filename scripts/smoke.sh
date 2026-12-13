@@ -6,7 +6,6 @@ cd "$(dirname "$0")/.."
 
 APP="$PWD/build/Apoché.app"
 BINARY="$APP/Contents/MacOS/Apoche"
-APPEX="$APP/Contents/PlugIns/FinderSync.appex"
 SHOT="/tmp/apoche-menubar.png"
 
 PASS=0
@@ -16,12 +15,12 @@ FAILED=""
 pass() { echo "PASS  $1"; PASS=$((PASS + 1)); }
 fail() { echo "FAIL  $1"; FAIL=$((FAIL + 1)); FAILED="$FAILED$1; "; }
 
-# Capture the HUD in one mode. Archicad uses synthetic rows so the shot is
-# meaningful on machines without Archicad installed.
+# Capture the HUD in one mode. The Apps face uses synthetic rows so the shot is
+# meaningful without Archicad installed.
 capture_face() {
   local mode="$1"
   local extra=()
-  [ "$mode" = "archicad" ] && extra=(--demo-rows 3)
+  [ "$mode" = "apps" ] && extra=(--demo-rows 3)
 
   "$BINARY" --quit >/dev/null 2>&1
   sleep 0.4
@@ -51,44 +50,10 @@ else
 fi
 
 echo
-echo "===== appex entitlement"
-if codesign -d --entitlements - "$APPEX" 2>/dev/null | grep -q "com.apple.security.app-sandbox"; then
-  pass "appex sandbox entitlement"
-else
-  fail "appex sandbox entitlement"
-fi
-
-echo
-echo "===== appex codesign"
-if codesign --verify --deep --strict "$APPEX"; then
-  pass "appex codesign"
-else
-  fail "appex codesign"
-fi
-
-echo
-echo "===== --menu-selftest"
-if "$BINARY" --menu-selftest; then
-  pass "--menu-selftest"
-else
-  fail "--menu-selftest"
-fi
-
-echo
-echo "===== pluginkit"
-PLUGIN="$("pluginkit" -m -i com.pavel.apoche.FinderSync 2>/dev/null || true)"
-echo "$PLUGIN"
-if printf '%s' "$PLUGIN" | grep -q "com.pavel.apoche.FinderSync"; then
-  pass "pluginkit registration"
-else
-  fail "pluginkit registration"
-fi
-
-echo
 echo "===== --version"
 VERSION="$("$BINARY" --version 2>&1)"
 echo "$VERSION"
-if [ "$VERSION" = "Apoché 0.2.0 (2)" ]; then pass "--version"; else fail "--version"; fi
+if [ "$VERSION" = "Apoché 0.201.0 (5)" ]; then pass "--version"; else fail "--version"; fi
 
 echo
 echo "===== --selftest"
@@ -148,7 +113,7 @@ sleep 0.3
 
 echo
 echo "===== HUD faces"
-for mode in archicad bookmarks paths copies; do
+for mode in apps bookmarks paths copies; do
   capture_face "$mode"
 done
 

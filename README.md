@@ -1,9 +1,8 @@
 # Apoché
 
-A macOS menu-bar HUD for Archicad work: one `⌘⌥A` panel with running
-Archicad instances, bookmarks, path history and copy history, plus a Finder
-Sync extension for path and window commands. There is one panel, no Dock icon
-and no popovers.
+A macOS menu-bar HUD for Archicad work: one `⌘⌥A` panel with every open window,
+running Archicad instances, bookmarks, path history and copy history. New File
+lives in the HUD under `N`. There is one panel, no Dock icon and no popovers.
 
 `SPEC.md` is the source of truth for behaviour and layout.
 
@@ -16,8 +15,8 @@ and no popovers.
 ## Build, install, verify
 
 ```sh
-./build.sh            # signed build/Apoché.app + embedded signed FinderSync.appex
-./install.sh          # build, install to /Applications, register the extension
+./build.sh            # signed build/Apoché.app
+./install.sh          # build, install to /Applications, register, relaunch
 ./scripts/smoke.sh    # build + signature + CLI hooks + launch + screenshots
 ```
 
@@ -42,16 +41,17 @@ once more, because the app is signed by a new identity.
 | `⌘⌥A` | open / close the HUD (global) |
 | `space` | arm the search field — the `space Search` cap in the footer (silent: nothing is typed, and a space *inside* the query still types normally) |
 | `⌘F` | same, for anyone who does not know the leader |
-| `A` `B` `P` `C` | Archicad · Bookmarks · Path History · Copy History (`A` only when Archicad is installed) |
-| `⌘1`–`⌘4`, `⇥` | the same faces, natively (`⌘1` needs Archicad installed; the numbers do not shift) |
+| `A` `B` `P` `C` | Apps · Bookmarks · Path History · Copy History |
+| `⌘1`–`⌘4`, `⇥` | the same faces, natively |
 | `←` `→` | previous / next face while the panel is at rest (inside the search field they move the caret) |
 | `↑` `↓` | move selection (the `Move` cap in the footer) |
 | `↩` | open / switch / commit |
 | `⌥↩` | open in the other container (new window ↔ new tab) |
 | `S` | the action-bar button of the face you are on: `[S] Add from Finder` (Bookmarks) or `[S] Bookmark` (Path History) |
 | `1`–`9` | pick row n and open it — rows are numbered, and the number follows filter and sort |
+| `N` | New File — asks for the format, then creates it in Finder's insertion folder and reveals it |
 | `M` | Merge All Finders |
-| `R` | reload the instance list (Archicad face only — the list faces track their stores live) |
+| `R` | reload the window list (Apps face only; the list faces track their stores live) |
 | `⌫` | from an empty search field, leave search mode (one press); with text, it just deletes a character |
 | `esc` | cancel editor, end delete mode, clear search, leave search mode, then close |
 | `⌥⌘C` | Finder's Copy as Pathname — listed for reference, Apoché does not register or run it |
@@ -61,8 +61,8 @@ once more, because the app is signed by a new identity.
 field does not take the keyboard until `space` (or `⌘F`, or a click) arms it — so
 typing never switches faces, and switching faces never eats a keystroke. Arming is
 silent (no alert sound): the leader key is consumed by the key monitor instead of
-being left for AppKit to beep at. Any other printable key arms the field with
-itself, so typing a name works without knowing the leader.
+being left for AppKit to beep at. A bare letter that is not a command does nothing
+at rest; only `space` and `⌘F` arm the filter.
 
 `⌘⌥A` is the HUD hot key and the only global combination Apoché
 registers. `⌥⌘C` and `⇧⌘G` are Finder's own; the footer lists them so you can
@@ -77,7 +77,7 @@ deep-link to the exact System Settings panes:
 
 | Permission | Why | Required |
 | --- | --- | --- |
-| Accessibility (26) · Device Control & Data Access (27.0–27.2) · System & App Protection Override (27.3+) | `⌘⌥A`, Archicad window titles, Finder selection and Finder commands | yes |
+| Accessibility (26) · Device Control & Data Access (27.0–27.2) · System & App Protection Override (27.3+) | `⌘⌥A`, window titles, Finder selection and Finder commands | yes |
 | Screen Recording | Project names for Archicad instances on other Spaces | optional |
 | Automation → Finder | Reads the Finder selection so Add Bookmark can prefill it | optional; the row's **Connect Finder** button asks macOS for it |
 | Launch at Login | Start Apoché at login (`SMAppService`) | optional |
@@ -114,14 +114,13 @@ untouched for rollback. The same copy can be re-run by hand with
 ## Test hooks
 
 ```sh
-build/Apoché.app/Contents/MacOS/Apoche --version        # Apoché 0.2.2 (4)
-build/Apoché.app/Contents/MacOS/Apoche --selftest       # bundle, signature, appex, data, HUD,
+build/Apoché.app/Contents/MacOS/Apoche --version        # Apoché 0.201.0 (5)
+build/Apoché.app/Contents/MacOS/Apoche --selftest       # bundle, signature, data, HUD,
                                                         # hotkey, onboarding/permissions, migration
 build/Apoché.app/Contents/MacOS/Apoche --list           # running Archicad instances
-build/Apoché.app/Contents/MacOS/Apoche --show archicad --demo-rows 3
+build/Apoché.app/Contents/MacOS/Apoche --show apps --demo-rows 3
 build/Apoché.app/Contents/MacOS/Apoche --show bookmarks --query err
 build/Apoché.app/Contents/MacOS/Apoche --show paths --press down,down,s
-build/Apoché.app/Contents/MacOS/Apoche --menu-selftest  # Finder context-menu items
 build/Apoché.app/Contents/MacOS/Apoche --no-onboarding  # with --show/open: skip first-run window
 build/Apoché.app/Contents/MacOS/Apoche --quit
 ```
@@ -140,15 +139,18 @@ Archicad; the usual `--show <mode>` keeps the app running with the HUD open.
 
 ## Faces
 
+- **Apps** — every open window, frontmost first, with Archicad's instances (project,
+  workspace, PID, RAM) pinned on top. App icon per row, RAM per app, search by app
+  or window name.
 - **Bookmarks** — search, relevance/name/recent sort, pin, inline add/edit
   (multi-select delete), open.
 - **Path History** — filter, copy, open, add bookmark, delete, clear.
 - **Copy History** — filter, colour/NCS/RAL swatches, copy, delete, clear.
-- **ArchiCAD** — running instances with project, workspace, PID and RAM.
 
 `S` opens the inline bookmark editor with the face-appropriate prefill; saving
 returns to the Bookmarks list with the new row selected and the search field
 focused. Escape steps back one level (editor → delete mode → filter → panel).
+`N` creates a file in Finder's folder from any face: it asks for Markdown, plain text, rich text or CSV first.
 
 ## Settings
 
@@ -166,17 +168,16 @@ focused. Escape steps back one level (editor → delete mode → filter → pane
 Permission rows are one line each: name, status and the button that fixes it —
 no explanatory paragraphs.
 - **Permissions** — the same live rows as onboarding.
-- **About** — app icon, `Apoché 0.2.2 (4)`, bundle id and the data folder.
+- **About** — app icon, `Apoché 0.201.0 (5)`, bundle id and the data folder.
 
 ## Layout
 
 ```
 Sources/     app code (menu bar, HUD, faces, Finder glue, Archicad, settings)
-Extension/   Finder Sync appex (sandboxed)
 Resources/   Info.plist, generated AppIcon.icns + preview, en.lproj
 scripts/     setup-signing.sh, gen_icon.swift, migrate.sh, smoke.sh
-build.sh     swiftc build + inside-out signing
-install.sh   build → /Applications → pluginkit/lsregister → relaunch
+build.sh     swiftc build + signing
+install.sh   build → /Applications → lsregister → relaunch
 ```
 
 `build/` and `signing/` are generated and gitignored.

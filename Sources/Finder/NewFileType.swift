@@ -40,9 +40,29 @@ enum NewFileType: CaseIterable {
         self = type
     }
 
-    /// The label Finder shows in the submenu.
+    /// The label the picker shows.
     var menuTitle: String {
         "\(title) (.\(fileExtension))"
+    }
+
+    /// The SF Symbol the picker shows next to the format.
+    var symbol: String {
+        switch self {
+        case .markdown: return "doc.text"
+        case .plainText: return "doc.plaintext"
+        case .richText: return "doc.richtext"
+        case .csv: return "tablecells"
+        }
+    }
+
+    /// The bare letter that picks the format while the picker menu is open.
+    var keyLetter: String {
+        switch self {
+        case .markdown: return "m"
+        case .plainText: return "p"
+        case .richText: return "r"
+        case .csv: return "c"
+        }
     }
 
     /// Zero bytes for the text formats; a valid empty RTF document for `.rtf`,

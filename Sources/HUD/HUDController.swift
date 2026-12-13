@@ -25,10 +25,15 @@ final class HUDController: NSObject {
         model = HUDModel(demoRows: demoRows)
         super.init()
 
-        model.commitHandler = { [weak self] instance in
+        model.apps.openHandler = { [weak self] window in
             guard let self else { return }
             self.hide(restoringFocus: false)
-            Archicad.activate(pid: instance.pid)
+            AppWindows.activate(window)
+        }
+        model.newFileHandler = { [weak self] type in
+            guard let self else { return }
+            self.hide(restoringFocus: true)
+            NewFileCreator.createFromHUD(type)
         }
         model.modeHandler = { [weak self] _ in
             self?.resizePanel()
@@ -73,13 +78,13 @@ final class HUDController: NSObject {
 
     func show(mode: HUDModel.Mode? = nil) {
         if isVisible {
-            if let mode { model.selectMode(mode, force: true) }
+            if let mode { model.selectMode(mode) }
             return
         }
 
         previousApp = NSWorkspace.shared.frontmostApplication
         if let mode, mode != model.mode {
-            model.selectMode(mode, force: true)
+            model.selectMode(mode)
         } else {
             model.reload()
         }
@@ -109,8 +114,7 @@ final class HUDController: NSObject {
     func hide(restoringFocus: Bool) {
         guard isVisible else { return }
         isVisible = false
-        pendingSearchKeys.removeAll()
-        pendingKeyAttempts = 0
+        model.cancelNewFilePicker()
         memoryTimer?.invalidate()
         memoryTimer = nil
         stopSpotlightWatch()
@@ -197,11 +201,12 @@ final class HUDController: NSObject {
         "a": (0, "a"), "s": (1, "s"), "c": (8, "c"), "b": (11, "b"), "p": (35, "p"),
         "g": (5, "g"), "m": (40, "m"), "r": (15, "r"), "1": (18, "1"), "2": (19, "2"),
         "3": (20, "3"), "4": (21, "4"), "5": (23, "5"), "6": (22, "6"), "7": (26, "7"),
-        "8": (28, "8"), "9": (25, "9"),
+        "8": (28, "8"), "9": (25, "9"), "n": (45, "n"),
         "esc": (53, "\u{1B}"), "return": (36, "\r"), "space": (49, " "),
         "up": (126, "\u{F700}"), "down": (125, "\u{F701}"),
         "left": (123, "\u{F702}"), "right": (124, "\u{F703}"),
         "tab": (48, "\t"), "backspace": (51, "\u{8}"), "d": (2, "d"),
+        "u": (32, "u"), "z": (6, "z"),
     ]
 
     private func performTestKey(_ token: String) {
@@ -393,11 +398,6 @@ final class HUDController: NSObject {
         }
     }
 
-    /// Keys that armed the search with their own character, waiting for the
-    /// field to own the keyboard.
-    private var pendingSearchKeys: [NSEvent] = []
-    private var pendingKeyAttempts = 0
-
     private func removeKeyMonitor() {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
@@ -405,7 +405,7 @@ final class HUDController: NSObject {
 
     /// True while the search field owns the keyboard. The panel is a *list*
     /// at rest and a search field only after space armed it, so a bare `a` can
-    /// safely mean "Archicad" and still be an `a` once you are typing.
+    /// safely mean "Apps" and still be an `a` once you are typing.
     private var isSearching: Bool {
         guard let panel else { return false }
         return panel.firstResponder is NSTextView || panel.firstResponder is NSTextField
@@ -414,15 +414,23 @@ final class HUDController: NSObject {
     /// Returns true when the key was consumed by the HUD.
     ///
     /// Command mode (at rest): space arms the search field and types nothing,
-    /// `A B P C S M R` are commands, `R` reloads, `⌘1…⌘4`, `⇥` and `← →` switch
-    /// face. Search mode: everything types, except `↩`, the arrows and `esc`.
+    /// `A B P C S M N` are commands, `R` reloads the window list, `⌘1…⌘4`,
+    /// `⇥` and `← →` switch face. Search mode: everything types, except `↩`,
+    /// the arrows and `esc`.
     ///
     /// A consumed key is returned as `true`; a key let through reaches the
     /// responder chain, and an *unhandled* `keyDown` there is what AppKit
-    /// answers with a beep. That beep is why arming is silent: the leader key
-    /// is swallowed here and inserted into the filter by hand.
+    /// answers with a beep. That beep is why arming is silent and why letters
+    /// that are not commands are swallowed instead of armed: only space and
+    /// `⌘F` put the caret in the filter.
     private func handleKeyDown(_ event: NSEvent) -> Bool {
         guard isVisible, let panel, event.window === panel || event.windowNumber == panel.windowNumber else { return false }
+
+        // The format picker owns every key while it is up: its letters choose,
+        // anything else dismisses it without running a command behind it.
+        if model.isPickingNewFile {
+            return handleNewFilePickerKey(event)
+        }
 
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let command = flags.contains(.command)
@@ -457,11 +465,11 @@ final class HUDController: NSObject {
         }
 
         if command, !option, !control, let mode = mode(forNumberEvent: event) {
-            model.selectMode(mode, force: true)
+            model.selectMode(mode)
             return true
         }
-        // ⌘1…⌘4 stay ours even when the face they name is not there (⌘1 with no
-        // Archicad): swallow the combination rather than beeping at it.
+        // ⌘1…⌘4 stay ours even when the face they name is empty (⌘1 with no
+        // windows): swallow the combination rather than beeping at it.
         if command, !option, !control, isNumberRowEvent(event) {
             return true
         }
@@ -501,41 +509,32 @@ final class HUDController: NSObject {
         if !isSearching, !command, !control, !option {
             if let characters = event.charactersIgnoringModifiers?.lowercased(), characters.count == 1 {
                 switch characters {
-                case "a" where model.archicadAvailable: selectMode(.archicad); return true
+                case "a": selectMode(.apps); return true
                 case "b": selectMode(.bookmarks); return true
                 case "p": selectMode(.paths); return true
                 case "c": selectMode(.copies); return true
                 // `S` belongs to the two faces that hold a path worth saving.
-                // On Archicad and Copy History the letter is just a letter, so
-                // it falls through to the search below.
+                // On Apps and Copy History the letter is just a letter.
                 case "s" where model.canBookmarkSelection: model.saveBookmark(); return true
                 case "m": FinderActuator.perform(.mergeWindows); return true
-                // `R` reloads the instance list, and only that: the three list
+                // `N` asks for a format and creates the file in Finder's folder.
+                case "n": model.beginNewFilePicker(); return true
+                // `R` reloads the window list, and only that: the three list
                 // faces track their stores live, so a reload there could only
                 // throw the filter away.
-                case "r" where model.mode == .archicad: reloadCurrentFace(); return true
+                case "r" where model.mode == .apps: reloadCurrentFace(); return true
                 case "1", "2", "3", "4", "5", "6", "7", "8", "9":
                     model.selectAndCommit(Int(characters)! - 1)
                     return true
                 default:
-                    // Any other printable key starts a search with itself, so
-                    // typing a folder name works without knowing the leader.
-                    // It is swallowed here and re-delivered once the field owns
-                    // the keyboard: forwarded too early it would beep, and
-                    // inserted by hand the field would select the text on focus
-                    // and the next letter would replace it.
+                    // Only space and ⌘F arm the filter, so a letter that is not
+                    // a command does nothing at rest. Swallow it — leaving it to
+                    // the responder chain would only beep. Non-printable keys
+                    // (arrows, Return, Home/End) fall through to the keyCode
+                    // switch below.
                     if let typed = event.characters, Self.isPrintable(typed) {
-                        if model.canSearch {
-                            pendingSearchKeys.append(event)
-                            armSearch()
-                            forwardPendingSearchKeys()
-                        }
-                        // A printable key on a face without a filter is still
-                        // ours to swallow: leaving it to the responder chain
-                        // would only beep.
                         return true
                     }
-                    // Not a character: let the keyCode switch have it.
                 }
             }
         }
@@ -564,11 +563,45 @@ final class HUDController: NSObject {
     }
 
     private func selectMode(_ mode: HUDModel.Mode) {
-        guard mode != .archicad || model.archicadAvailable else {
-            NSSound.beep()
-            return
+        model.selectMode(mode)
+    }
+
+    /// Keys while the New File format picker is up: `esc` cancels, the formats'
+    /// letters (or `1–4`) choose, and any other key dismisses the picker without
+    /// running whatever command it would otherwise be.
+    private func handleNewFilePickerKey(_ event: NSEvent) -> Bool {
+        switch event.keyCode {
+        case 53: // esc
+            model.cancelNewFilePicker()
+            return true
+        case 126: // up
+            model.moveNewFileSelection(-1)
+            return true
+        case 125: // down
+            model.moveNewFileSelection(1)
+            return true
+        case 36, 76: // return / enter
+            model.pickSelectedNewFile()
+            return true
+        default:
+            break
         }
-        model.selectMode(mode, force: true)
+
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if !flags.contains(.command), !flags.contains(.control), !flags.contains(.option),
+           let characters = event.charactersIgnoringModifiers?.lowercased() {
+            if let type = NewFileType.allCases.first(where: { $0.keyLetter == characters }) {
+                model.pickNewFile(type)
+                return true
+            }
+            if let number = Int(characters), (1...NewFileType.allCases.count).contains(number) {
+                model.pickNewFile(NewFileType.allCases[number - 1])
+                return true
+            }
+        }
+
+        model.cancelNewFilePicker()
+        return true
     }
 
     /// Puts the caret in the active face's filter, which is also what turns a
@@ -581,35 +614,10 @@ final class HUDController: NSObject {
     /// Leaves search mode in one press: the field gives the keyboard back and
     /// the panel is a list again.
     private func disarmSearch() {
-        pendingSearchKeys.removeAll()
-        pendingKeyAttempts = 0
         model.endSearchMode()
         if let contentView = panel?.contentView {
             panel?.makeFirstResponder(contentView)
         }
-    }
-
-    /// The field only owns the keyboard a run-loop pass after `armSearch()`.
-    /// Poll for that instead of guessing a delay, then hand the keys over: the
-    /// window routes them to the field editor, so they type, move the caret and
-    /// honour IME exactly like a key the field had received itself.
-    private func forwardPendingSearchKeys() {
-        guard !pendingSearchKeys.isEmpty else { return }
-        pendingKeyAttempts += 1
-        guard isSearching || pendingKeyAttempts > 8 else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
-                Task { @MainActor in self?.forwardPendingSearchKeys() }
-            }
-            return
-        }
-
-        let keys = pendingSearchKeys
-        pendingSearchKeys.removeAll()
-        pendingKeyAttempts = 0
-        // The field never took the keyboard: drop the keys rather than beep at
-        // a responder that cannot use them.
-        guard isSearching, let panel else { return }
-        for key in keys { panel.sendEvent(key) }
     }
 
     /// Printable text, not a function key or a control character: those would
@@ -631,15 +639,14 @@ final class HUDController: NSObject {
     private func mode(forNumberEvent event: NSEvent) -> HUDModel.Mode? {
         guard let characters = event.charactersIgnoringModifiers,
               let digit = Int(characters), (1...4).contains(digit) else { return nil }
-        guard let wanted = HUDModel.Mode.allCases.first(where: { $0.number == digit }) else { return nil }
-        return wanted == .archicad && !model.archicadAvailable ? nil : wanted
+        return HUDModel.Mode.allCases.first { $0.number == digit }
     }
 
     private func cycleMode(by delta: Int) {
-        let modes = HUDModel.Mode.allCases.filter { $0 != .archicad || model.archicadAvailable }
-        guard !modes.isEmpty, let current = modes.firstIndex(of: model.mode) else { return }
+        let modes = HUDModel.Mode.allCases
+        guard let current = modes.firstIndex(of: model.mode) else { return }
         let next = modes[((current + delta) % modes.count + modes.count) % modes.count]
-        model.selectMode(next, force: true)
+        model.selectMode(next)
     }
 
     /// Escape steps one level up, never two: form → delete mode → search text

@@ -45,11 +45,11 @@ enum PermissionCatalog {
     static var accessibilityWhy: String {
         switch pane {
         case .accessibility:
-            return "Required for ⌘⌥A, Archicad window titles and the Finder selection."
+            return "Required for ⌘⌥A, window titles and the Finder selection."
         case .deviceAccess:
-            return "Required for ⌘⌥A, Archicad window titles and the Finder commands. macOS 27 splits this grant from Data Access."
+            return "Required for ⌘⌥A, window titles and the Finder commands. macOS 27 splits this grant from Data Access."
         case .protectionOverride:
-            return "Required for ⌘⌥A, Archicad window titles and the Finder commands. macOS asks whether Apoché may control all apps or only some."
+            return "Required for ⌘⌥A, window titles and the Finder commands. macOS asks whether Apoché may control all apps or only some."
         }
     }
 
@@ -80,10 +80,6 @@ enum Permissions {
 
     static var accessibilitySettingsURL: URL? { PermissionCatalog.accessibilitySettingsURL }
 
-    static let extensionsSettingsURL = URL(
-        string: "x-apple.systempreferences:com.apple.ExtensionsPreferences?extensionPointIdentifier=com.apple.FinderSync"
-    )
-
     static let screenRecordingSettingsURL = URL(
         string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
     )
@@ -102,14 +98,6 @@ enum Permissions {
             ? PermissionCatalog.accessibilityAppsSettingsURL
             : PermissionCatalog.accessibilitySettingsURL
         if let url {
-            NSWorkspace.shared.open(url)
-        }
-    }
-
-    /// Where the Finder extension is switched on (macOS 13+ moved it out of
-    /// Extensions into Login Items & Extensions).
-    static func openExtensionsSettings() {
-        if let url = extensionsSettingsURL {
             NSWorkspace.shared.open(url)
         }
     }
@@ -139,40 +127,54 @@ enum Permissions {
 /// chosen subset of apps. In that state the bit is true while AX calls to the
 /// apps that were not picked fail with `.apiDisabled` — so trust alone would
 /// make the UI lie. These probes answer the question the app actually cares
-/// about: can I read Finder's menu bar, and can I read Archicad's windows?
+/// about: can I read Finder's menu bar, and can I read the other apps' windows?
 enum AccessibilityScope {
     struct Probe: Equatable {
         var trusted: Bool
         /// nil: that app is not running, so it is not a signal either way.
         var finderReachable: Bool?
-        var archicadReachable: Bool?
+        var appsReachable: Bool?
 
         /// True when the grant exists but at least one running app is out of
         /// reach — the "Choose Apps" outcome on macOS 27.3.
         var isLimited: Bool {
-            trusted && (finderReachable == false || archicadReachable == false)
+            trusted && (finderReachable == false || appsReachable == false)
         }
 
         var blockedApps: [String] {
             var names: [String] = []
             if finderReachable == false { names.append("Finder") }
-            if archicadReachable == false { names.append("Archicad") }
+            if appsReachable == false { names.append("other apps") }
             return names
         }
     }
 
     static func probe() -> Probe {
         let trusted = Permissions.hasAccessibility
-        guard trusted else { return Probe(trusted: false, finderReachable: nil, archicadReachable: nil) }
+        guard trusted else {
+            return Probe(trusted: false, finderReachable: nil, appsReachable: nil)
+        }
         return Probe(
             trusted: true,
             finderReachable: canReadWindows(of: finderProcess()),
-            archicadReachable: canReadWindows(of: Archicad.runningApps().first)
+            appsReachable: canReadWindows(of: frontmostOtherApp())
         )
     }
 
     private static func finderProcess() -> NSRunningApplication? {
         NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == "com.apple.finder" }
+    }
+
+    /// The frontmost ordinary app other than Apoché and Finder — the one the
+    /// Apps face would try to read next.
+    private static func frontmostOtherApp() -> NSRunningApplication? {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        return NSWorkspace.shared.runningApplications.first { app in
+            app.activationPolicy == .regular
+                && !app.isTerminated
+                && app.processIdentifier != ownPID
+                && app.bundleIdentifier != "com.apple.finder"
+        }
     }
 
     /// nil means "not running" rather than "denied".

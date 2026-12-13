@@ -23,9 +23,9 @@ struct PathsView: View {
             header
                 .frame(height: 50)
             content
-                .frame(height: bodyHeight - 86)
+                .frame(height: bodyHeight - 50 - HUDModel.actionBarHeight)
             actionBar
-                .frame(height: 36)
+                .frame(height: HUDModel.actionBarHeight)
         }
         .overlay(alignment: .bottom) {
             if showCopied {
@@ -229,8 +229,11 @@ struct PathsView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 14)
+        .frame(maxHeight: .infinity)
         .overlay(alignment: .top) {
-            Rectangle().fill(Color.primary.opacity(0.06)).frame(height: 1)
+            Rectangle().fill(Color.primary.opacity(0.06))
+                .frame(height: 1)
+                .padding(.top, HUDModel.actionBarDividerInset)
         }
     }
 

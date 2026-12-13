@@ -30,7 +30,7 @@ enum OnboardingState {
 final class OnboardingModel: ObservableObject {
     @Published private(set) var accessibility = Permissions.hasAccessibility
     @Published private(set) var scope = AccessibilityScope.Probe(
-        trusted: false, finderReachable: nil, archicadReachable: nil
+        trusted: false, finderReachable: nil, appsReachable: nil
     )
     @Published private(set) var screenRecording = Archicad.screenRecordingGranted
     @Published private(set) var automation = FinderAutomationPermission.current

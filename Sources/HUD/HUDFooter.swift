@@ -7,10 +7,10 @@ import SwiftUI
 /// actions end at the same x — the earlier version mixed baselines and let each
 /// group size itself, which read as scattered.
 ///
-/// Row 1 also carries `⌥⌘C Copy Path` (Finder's own, so a mention) and, on the
-/// Archicad face, `R Reload`. Row 2 carries the faces and `M` Merge All
-/// Finders, which is a HUD command and sits with them because it acts on the
-/// same thing the faces list: what Finder has open.
+/// Row 1 also carries `⌥⌘C Copy Path` (Finder's own, so a mention) and
+/// `N New File`. Row 2 carries the faces and `M` Merge All Finders, which is a
+/// HUD command and sits with them because it acts on the same thing the faces
+/// list: what Finder has open.
 struct HUDFooter: View {
     static let rowHeight: CGFloat = 26
 
@@ -49,11 +49,10 @@ struct HUDFooter: View {
             hint("\u{21A9}", "Select")
             hint("1\u{2013}9", "Direct")
             hint("esc", "Close")
-            // Reloading only means something for the instance list; the list
-            // faces follow their stores live, so the key is theirs to type.
-            if model.mode == .archicad {
-                hint("R", "Reload")
-            }
+            // `N` creates a file in Finder's folder from any face; `R Reload`
+            // still reloads the window list, but it lives in that face's action
+            // bar so this row stays one width for all four faces.
+            hint("N", "New File")
             Spacer(minLength: 6)
             // The right edge belongs to Finder's own combination, always:
             // it is the one entry here the HUD does not run, so it reads as a
@@ -72,9 +71,7 @@ struct HUDFooter: View {
 
     private var modeRow: some View {
         HStack(spacing: 6) {
-            if model.archicadAvailable {
-                modeButton(.archicad)
-            }
+            modeButton(.apps)
             modeButton(.bookmarks)
             modeButton(.paths)
             modeButton(.copies)
@@ -113,27 +110,7 @@ struct HUDFooter: View {
     /// Keycap + label. The active face lights its letter up in the accent
     /// colour instead of drawing a separate dot next to it.
     private func keyed(_ key: String, _ label: String, active: Bool, modifiers: String = "") -> some View {
-        HStack(spacing: 5) {
-            Text(modifiers + key)
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
-                .foregroundStyle(active ? Color.accentColor : Color.primary)
-                .shadow(color: active ? Color.accentColor.opacity(0.9) : .clear, radius: 4)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-                .frame(width: Self.capWidth, height: 16)
-                .background(
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(active ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.08))
-                )
-
-            Text(label)
-                .font(.system(size: 10.5))
-                .foregroundStyle(active ? Color.primary : Color.secondary)
-                .lineLimit(1)
-                // A safety net, not a design: the row is measured to fit at full
-                // size, and a longer localisation scales down instead of
-                // clipping against the panel's fixed width.
-                .minimumScaleFactor(0.85)
-        }
+        HUDKeyHint(key: key, label: label, active: active,
+                   modifiers: modifiers, capWidth: Self.capWidth)
     }
 }
