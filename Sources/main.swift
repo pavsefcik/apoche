@@ -118,7 +118,7 @@ func runSelfTest() -> Bool {
     let build = info["CFBundleVersion"] as? String ?? ""
 
     check("bundle id", bundleID == "com.pavel.apoche", bundleID)
-    check("version", version == "0.2.1" && build == "3", "\(version) (\(build))")
+    check("version", version == "0.2.2" && build == "4", "\(version) (\(build))")
 
     let bundlePath = Bundle.main.bundlePath
     let signature = runProcess("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundlePath])
@@ -429,7 +429,7 @@ func runSelfTest() -> Bool {
 let arguments = CommandLine.arguments
 
 if arguments.contains("--version") {
-    print("Apoché 0.2.1 (3)")
+    print("Apoché 0.2.2 (4)")
     exit(0)
 }
 

@@ -13,7 +13,7 @@ when this file is silent, the two source repos are the reference.
 | | |
 | --- | --- |
 | Display name | **Apoché** (accent kept in every user-visible string) |
-| Version | **0.2.1** (`CFBundleShortVersionString`), build 3 |
+| Version | **0.2.2** (`CFBundleShortVersionString`), build 4 |
 | Deployment floor | **macOS 26.0** (`-target arm64-apple-macos26.0`) |
 | Build | `swiftc` + scripts only — **no `.xcodeproj`, no `xcodebuild`** |
 | Swift language mode | `-swift-version 5` (ports 9k lines of existing code; do not migrate to 6 now) |
@@ -379,7 +379,7 @@ a permission line from a shell-spawned run.
 | Flag | Effect |
 | --- | --- |
 | `--list` | print one line per running Archicad instance, exit 0 |
-| `--version` | print `Apoché 0.2.1 (3)`, exit 0 |
+| `--version` | print `Apoché 0.2.2 (4)`, exit 0 |
 | `--show <mode>` | implemented from M1 on. launch, open the HUD in `archicad\|bookmarks\|paths\|copies`, keep running |
 | `--demo-rows <n>` | with `--show archicad`: render `n` synthetic instances (layout QA only) |
 | `--menu-selftest` | print every Finder context-menu item the extension contributes |

@@ -114,7 +114,7 @@ untouched for rollback. The same copy can be re-run by hand with
 ## Test hooks
 
 ```sh
-build/Apoché.app/Contents/MacOS/Apoche --version        # Apoché 0.2.1 (3)
+build/Apoché.app/Contents/MacOS/Apoche --version        # Apoché 0.2.2 (4)
 build/Apoché.app/Contents/MacOS/Apoche --selftest       # bundle, signature, appex, data, HUD,
                                                         # hotkey, onboarding/permissions, migration
 build/Apoché.app/Contents/MacOS/Apoche --list           # running Archicad instances
@@ -166,7 +166,7 @@ focused. Escape steps back one level (editor → delete mode → filter → pane
 Permission rows are one line each: name, status and the button that fixes it —
 no explanatory paragraphs.
 - **Permissions** — the same live rows as onboarding.
-- **About** — app icon, `Apoché 0.2.1 (3)`, bundle id and the data folder.
+- **About** — app icon, `Apoché 0.2.2 (4)`, bundle id and the data folder.
 
 ## Layout
 
