@@ -13,7 +13,7 @@ when this file is silent, the two source repos are the reference.
 | | |
 | --- | --- |
 | Display name | **Apoché** (accent kept in every user-visible string) |
-| Version | **0.201.0** (`CFBundleShortVersionString`), build 5 |
+| Version | **0.202.1** (`CFBundleShortVersionString`), build 6 |
 | Deployment floor | **macOS 26.0** (`-target arm64-apple-macos26.0`) |
 | Build | `swiftc` + scripts only — **no `.xcodeproj`, no `xcodebuild`** |
 | Swift language mode | `-swift-version 5` (ports 9k lines of existing code; do not migrate to 6 now) |
@@ -45,7 +45,7 @@ apoche/
   Resources/
     AppIcon.icns  Info.plist  en.lproj/Localizable.strings  icon-preview.png
   scripts/
-    gen_icon.swift  setup-signing.sh  smoke.sh  migrate.sh
+    gen_icon.swift  setup-signing.sh  smoke.sh
   build.sh  install.sh
   build/  signing/   (gitignored)
 ```
@@ -288,9 +288,11 @@ The menu is `statusItem.menu` with `menuNeedsUpdate`, **not** `popUp(positioning
 manual popUp made macOS draw its chrome into the row the first item occupies, so "Open the HUD"
 arrived as a bare chevron.
 
-`Check for Updates…` reads an optional `ApocheUpdateFeedURL` from Info.plist
-(`{"version": "…", "url": "…"}`). Without that key it says so — it never claims "up to date"
-against a feed that does not exist.
+`Check for Updates…` reads the public GitHub releases list
+(`api.github.com/repos/pavsefcik/apoche/releases`), picks the highest non-draft
+version (prereleases ordered semver-style, `0.201.0-rc1` < `0.201.0`) and offers the release
+page when it is newer. Network or parse failures say so; it never claims "up to date" without
+an answer.
 
 The icon is `square.stack.3d.up.fill` with `isTemplate = true` and **no** `SymbolConfiguration`:
 ArchiHUD's status item used the bare symbol and let the menu bar size it, and the previous
@@ -356,12 +358,13 @@ extension used stay handled for compatibility, but nothing registers them.
 
 ---
 
-## 9. Migration (first launch, idempotent)
+## 9. Data folder
 
-Copy — never move — from `~/Library/Application Support/Alt Right/`:
-`bookmarks.json`, `history.json`, `copy-history.json` → `…/Apoché/`. Skip existing targets.
-Import `quickPanelMode` → `apoche.hudMode` and `lastPickedPath` from the `com.pavel.altright`
-defaults domain, then set `apoche.migrated = true`. Alt Right's folder stays untouched.
+`~/Library/Application Support/Apoché/` holds `bookmarks.json`, `path-history.json` and
+`copy-history.json`. On launch, a legacy `history.json` is renamed to `path-history.json` once
+(moved, never overwritten; if both exist the new file wins and the old is left alone).
+Export/import is copying the folder out and back in; Settings exposes it as
+**Reveal Data Folder (for Export/Import)**.
 
 ---
 
@@ -405,10 +408,10 @@ a permission line from a shell-spawned run.
 | Flag | Effect |
 | --- | --- |
 | `--list` | print one line per running Archicad instance, exit 0 |
-| `--version` | print `Apoché 0.201.0 (5)`, exit 0 |
+| `--version` | print `Apoché 0.202.1 (6)`, exit 0 |
 | `--show <mode>` | launch, open the HUD in `apps\|bookmarks\|paths\|copies`, keep running (legacy `archicad` means `apps`) |
 | `--demo-rows <n>` | with `--show apps`: render `n` synthetic Archicad rows plus two app rows (layout QA only) |
-| `--selftest` | must be run via LaunchServices for truthful permission values (see §10). print `ok`/`FAIL` per check (bundle, signature, data dir, hotkey registered, onboarding flag, AX trust, permission-pane vocabulary per OS version, accessibility scope, Screen Recording preflight, Automation → Finder state mapping, Login Item, migration fixtures), exit non-zero on failure. Never prompts for a permission. |
+| `--selftest` | must be run via LaunchServices for truthful permission values (see §10). print `ok`/`FAIL` per check (bundle, signature, data dir, hotkey registered, onboarding flag, AX trust, permission-pane vocabulary per OS version, accessibility scope, Screen Recording preflight, Automation → Finder state mapping, Login Item, legacy history rename fixtures, update version ordering), exit non-zero on failure. Never prompts for a permission. |
 | `--reset-onboarding` | QA hook: clear `apoche.onboarded` so the next launch shows the first-run window; combine with `--selftest` to check the pending state |
 | `--no-onboarding` | keep the first-run window out of `--show` / scripted launches |
 | `--quit` | terminate a running instance |
@@ -453,7 +456,7 @@ glued together.
 1. `./build.sh` from a clean clone → signed app, no warnings that matter, no Xcode.
 2. `./scripts/smoke.sh` green, screenshots of all four faces.
 3. `⌘⌥A` opens the HUD above a full-screen app on another Space; `esc` closes.
-4. All four faces work with the owner's real migrated data (bookmarks, ~19 KB of copies).
+4. All four faces work with the owner's real data (bookmarks, ~19 KB of copies).
 5. `S` saves a bookmark from each face.
 6. New File works from `/Applications/Apoché.app` through `N`, in all four formats.
 7. `⌥⌘B`, `⇧⌥⌘B`, `⌃⌘H`, `⌃⌘C` no longer registered; `⌘⌥A` is.

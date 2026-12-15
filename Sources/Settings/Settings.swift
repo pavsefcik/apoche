@@ -115,9 +115,20 @@ final class Settings {
         didSet { save(searchTrigger, "searchTriggerCombo") }
     }
 
+    /// Whether the ⌘K → Archicad search remap runs at all. On by default, the
+    /// way it has always behaved; Settings can turn it off.
+    var searchRemapEnabled: Bool {
+        didSet { defaults.set(searchRemapEnabled, forKey: "apoche.searchRemapEnabled") }
+    }
+
     private init() {
         launcher = Settings.load("launcherCombo", default: .launcherDefault)
         searchTrigger = Settings.load("searchTriggerCombo", default: .searchTriggerDefault)
+        if defaults.object(forKey: "apoche.searchRemapEnabled") == nil {
+            searchRemapEnabled = true
+        } else {
+            searchRemapEnabled = defaults.bool(forKey: "apoche.searchRemapEnabled")
+        }
     }
 
     private static func load(_ key: String, default fallback: KeyCombo) -> KeyCombo {
@@ -155,6 +166,20 @@ enum HotKeyValidation {
         }
         if !GlobalHotKey.isAvailable(candidate) {
             return "Another app already uses that."
+        }
+        return nil
+    }
+
+    /// The Archicad remap is an event tap, not a registered hot key, so it only
+    /// has to avoid the two combinations that would fight it: no modifier at
+    /// all, and the HUD's own launcher (the tap would swallow it before the
+    /// launcher saw it while Archicad is frontmost).
+    static func searchRemapConflict(for candidate: KeyCombo) -> String? {
+        if candidate.carbonModifiers == 0 {
+            return "Add a modifier."
+        }
+        if candidate == Settings.shared.launcher {
+            return "The HUD already uses that."
         }
         return nil
     }

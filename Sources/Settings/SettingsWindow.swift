@@ -13,21 +13,51 @@ struct SettingsView: View {
 
     @StateObject private var permissions = OnboardingModel()
     @State private var launcher = Settings.shared.launcher
+    @State private var searchRemap = Settings.shared.searchRemapEnabled
+    @State private var searchTrigger = Settings.shared.searchTrigger
+    @State private var archicadInstalled = Archicad.isInstalled()
 
     @State private var openMode = OpenPreference.mode
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             SettingsCard(title: "Shortcuts") {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
                         Text("Open the HUD")
                             .font(.system(size: 11, weight: .medium))
                         Spacer(minLength: 8)
-                        LauncherRecorder(combo: $launcher) { [self] in
+                        ShortcutRecorder(combo: $launcher,
+                                         validate: { HotKeyValidation.conflict(for: $0) }) { [self] in
                             applyLauncher()
                         }
                     }
+                    Divider()
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) {
+                            Text("Search in ArchiCAD")
+                                .font(.system(size: 11, weight: .medium))
+                            Spacer(minLength: 8)
+                            Toggle("", isOn: $searchRemap)
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                                .controlSize(.mini)
+                                .onChange(of: searchRemap) { _, on in
+                                    applySearchRemap(on)
+                                }
+                            ShortcutRecorder(combo: $searchTrigger,
+                                             validate: { HotKeyValidation.searchRemapConflict(for: $0) }) { [self] in
+                                applySearchTrigger()
+                            }
+                            .disabled(!searchRemap || !archicadInstalled)
+                        }
+                        Text(searchRemapExplanation)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(needsAccessibility ? Color.orange : Color.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .disabled(!archicadInstalled)
+                    .opacity(archicadInstalled ? 1 : 0.55)
                 }
             }
 
@@ -88,20 +118,19 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(versionString)
                             .font(.system(size: 12, weight: .semibold))
-                        HStack(spacing: 3) {
-                            Text("Created by Pavel \u{0160}ef\u{010D}\u{00ED}k \u{00B7}")
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(.secondary)
-                            Link("pavelsefcik.com",
-                                 destination: URL(string: "https://pavelsefcik.com")!)
-                                .font(.system(size: 10.5))
-                        }
+                        Text("Created by Pavel \u{0160}ef\u{010D}\u{00ED}k")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                        Link("pavelsefcik.com",
+                             destination: URL(string: "https://pavelsefcik.com")!)
+                            .font(.system(size: 10.5))
                     }
                     Spacer(minLength: 8)
-                    Button("Reveal Data Folder") {
+                    Button("Reveal Data Folder (for Export/Import)") {
                         NSWorkspace.shared.activateFileViewerSelecting([AppDelegate.dataDirectoryURL()])
                     }
                     .controlSize(.small)
+                    .help("Copy the folder out to back up; copy the files back in to restore.")
                 }
             }
         }
@@ -162,6 +191,27 @@ struct SettingsView: View {
         permissions.refresh()
         openMode = OpenPreference.mode
         launcher = Settings.shared.launcher
+        searchRemap = Settings.shared.searchRemapEnabled
+        searchTrigger = Settings.shared.searchTrigger
+        archicadInstalled = Archicad.isInstalled()
+    }
+
+    private var needsAccessibility: Bool {
+        archicadInstalled && searchRemap && !permissions.accessibility
+    }
+
+    private var searchRemapExplanation: String {
+        guard archicadInstalled else {
+            return L("ArchiCAD not found")
+        }
+        guard searchRemap else {
+            return L("Off. Archicad's own search shortcut is left alone.")
+        }
+        let sentence = L("While Archicad is in front, \(searchTrigger.display) opens its search. Apoch\u{00E9} sends \(KeyCombo.searchTargetDefault.display) instead.")
+        if needsAccessibility {
+            return L("Needs Accessibility permission. ") + sentence
+        }
+        return sentence
     }
 
     /// A registered item that macOS still wants approved is on, not off —
@@ -178,15 +228,26 @@ struct SettingsView: View {
         AppDelegate.shared?.reloadHotKeys()
     }
 
+    private func applySearchTrigger() {
+        Settings.shared.searchTrigger = searchTrigger
+        AppDelegate.shared?.updateSearchRemap()
+    }
+
+    private func applySearchRemap(_ enabled: Bool) {
+        Settings.shared.searchRemapEnabled = enabled
+        AppDelegate.shared?.updateSearchRemap()
+    }
+
 }
 
-// MARK: - Launcher recorder
+// MARK: - Shortcut recorder
 
-/// Records the HUD combination. Separate from the old Finder recorders because
-/// there is exactly one combination to record and it lives in `Settings`, next
-/// to the global hot key that uses it.
-private struct LauncherRecorder: View {
+/// Records one combination. The validation closure differs per target: the HUD
+/// launcher refuses anything another registration owns, the Archicad remap only
+/// avoids the launcher and a bare key.
+private struct ShortcutRecorder: View {
     @Binding var combo: KeyCombo
+    let validate: (KeyCombo) -> String?
     let onChange: () -> Void
 
     @State private var recording = false
@@ -248,7 +309,7 @@ private struct LauncherRecorder: View {
                 carbonModifiers: flags
             )
 
-            if let conflict = HotKeyValidation.conflict(for: candidate) {
+            if let conflict = validate(candidate) {
                 message = conflict
                 NSSound.beep()
                 return nil

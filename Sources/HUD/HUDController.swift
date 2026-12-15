@@ -16,6 +16,8 @@ final class HUDController: NSObject {
     private var memoryTimer: Timer?
     private var previousApp: NSRunningApplication?
     private var keyMonitor: Any?
+    private var flagsMonitor: Any?
+    private var commandRevealTimer: Timer?
     private var globalMouseMonitor: Any?
     private var activationObserver: NSObjectProtocol?
     private var spotlightTimer: Timer?
@@ -97,6 +99,7 @@ final class HUDController: NSObject {
         panel.contentView?.layoutSubtreeIfNeeded()
         isVisible = true
         SearchKeyTap.shared.suspended = true
+        model.setCommandHeld(false)
         panel.makeKeyAndOrderFront(nil)
         NSApp.activate()
         // Command mode: the list has the keys until space (or ⌘F) arms the
@@ -115,6 +118,7 @@ final class HUDController: NSObject {
         guard isVisible else { return }
         isVisible = false
         model.cancelNewFilePicker()
+        model.setCommandHeld(false)
         memoryTimer?.invalidate()
         memoryTimer = nil
         stopSpotlightWatch()
@@ -396,11 +400,69 @@ final class HUDController: NSObject {
             guard let self else { return event }
             return self.handleKeyDown(event) ? nil : event
         }
+        flagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+            self?.handleFlagsChanged(event)
+            return event
+        }
     }
 
     private func removeKeyMonitor() {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
+        if let flagsMonitor { NSEvent.removeMonitor(flagsMonitor) }
+        flagsMonitor = nil
+        cancelCommandReveal()
+    }
+
+    /// ⌘ held in the panel reveals the command forms in the footer. Only at
+    /// rest: while the search field is typing, ⌘ belongs to the text field, and
+    /// an open picker or editor owns the keyboard itself.
+    ///
+    /// The launcher itself is ⌘⌥A, so opening the panel leaves ⌘ held for a
+    /// moment. Revealing the layer for that flicker reads as a glitch, so it
+    /// waits a beat: a quick tap never shows it, a deliberate hold does.
+    private static let commandRevealDelay: TimeInterval = 0.18
+
+    private func handleFlagsChanged(_ event: NSEvent) {
+        guard isVisible else { return }
+        let command = event.modifierFlags.contains(.command)
+        let showsCommands = command
+            && !isSearching
+            && !model.isPickingNewFile
+            && !model.isEditingBookmark
+        if showsCommands {
+            if !model.commandHeld { scheduleCommandReveal() }
+        } else {
+            cancelCommandReveal()
+            model.setCommandHeld(false)
+        }
+    }
+
+    private func scheduleCommandReveal() {
+        guard commandRevealTimer == nil else { return }
+        let timer = Timer(timeInterval: Self.commandRevealDelay, repeats: false) { [weak self] _ in
+            Task { @MainActor in self?.revealCommandLayer() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        commandRevealTimer = timer
+    }
+
+    private func cancelCommandReveal() {
+        commandRevealTimer?.invalidate()
+        commandRevealTimer = nil
+    }
+
+    private func revealCommandLayer() {
+        commandRevealTimer = nil
+        // Re-read the physical key state rather than trusting the last event:
+        // a release can arrive in a window we no longer watch.
+        let stillHeld = CGEventSource.flagsState(.combinedSessionState).contains(.maskCommand)
+        let showsCommands = stillHeld
+            && isVisible
+            && !isSearching
+            && !model.isPickingNewFile
+            && !model.isEditingBookmark
+        model.setCommandHeld(showsCommands)
     }
 
     /// True while the search field owns the keyboard. The panel is a *list*
@@ -608,6 +670,8 @@ final class HUDController: NSObject {
     /// bare letter from a command back into a character.
     private func armSearch() {
         guard model.canSearch else { return }
+        cancelCommandReveal()
+        model.setCommandHeld(false)
         model.requestFocus()
     }
 
@@ -615,6 +679,8 @@ final class HUDController: NSObject {
     /// the panel is a list again.
     private func disarmSearch() {
         model.endSearchMode()
+        cancelCommandReveal()
+        model.setCommandHeld(false)
         if let contentView = panel?.contentView {
             panel?.makeFirstResponder(contentView)
         }

@@ -51,8 +51,7 @@ struct HUDFooter: View {
 
     private var hintRow: some View {
         HStack(spacing: 6) {
-            hint("\u{2191}\u{2193}", "Move")
-            hint("space", "Search")
+            searchHint
             hint("\u{21A9}", "Select")
             hint("1\u{2013}9", "Direct")
             hint("esc", "Close")
@@ -67,6 +66,12 @@ struct HUDFooter: View {
             copyPathHint
         }
         .padding(.horizontal, 12)
+    }
+
+    /// `space Search`, or `⌘F Search` while ⌘ is held: both arm the filter.
+    private var searchHint: some View {
+        hint(model.commandHeld ? "F" : "space", "Search",
+             modifiers: model.commandHeld ? "\u{2318}" : "")
     }
 
     /// Finder's own Copy as Pathname: listed, never run, never registered.
@@ -111,10 +116,14 @@ struct HUDFooter: View {
 
     private func modeButton(_ mode: HUDModel.Mode) -> some View {
         let active = model.mode == mode
+        // Holding ⌘ flips the face's bare letter to its command form, so the
+        // footer itself becomes the map of what ⌘ does in the panel.
+        let key = model.commandHeld ? "\(mode.number)" : mode.keyLabel
+        let modifiers = model.commandHeld ? "\u{2318}" : ""
         return Button {
             model.selectMode(mode)
         } label: {
-            keyed(mode.keyLabel, mode.title, active: active)
+            keyed(key, mode.title, active: active, modifiers: modifiers)
         }
         .buttonStyle(.plain)
         .help("\(mode.title) (\(mode.letter), or \u{2318}\(mode.number))")

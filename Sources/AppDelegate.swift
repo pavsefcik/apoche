@@ -2,7 +2,7 @@ import AppKit
 
 /// Menu-bar shell: the status item toggles the HUD on left click, shows the
 /// classic menu on right click, and owns the global hot key, Archicad's global
-/// search remap and the one-time startup migration.
+/// search remap and the one-time data-file rename.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     nonisolated static let urlScheme = "apoche"
@@ -23,7 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        StartupMigration.runIfNeeded()
+        AppPaths.migrateLegacyHistoryFile { Self.log("data: \($0)") }
 
         NSApp.setActivationPolicy(.accessory)
 
@@ -261,19 +261,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func startSearchKeyTap() {
-        if !AXIsProcessTrusted() {
+        if shouldRunSearchRemap && !AXIsProcessTrusted() {
             let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
             AXIsProcessTrustedWithOptions(options)
         }
-        if AXIsProcessTrusted() {
-            SearchKeyTap.shared.start()
+        updateSearchRemap()
+        // Accessibility can be granted (and Archicad installed, or the remap
+        // switched on) while the app is running; re-check so it starts without
+        // a relaunch, and stops as soon as any of the three goes away.
+        keyTapTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.updateSearchRemap() }
         }
-        // The tap can only start once Accessibility is granted; re-check so it
-        // comes up without a relaunch.
-        keyTapTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { _ in
-            if AXIsProcessTrusted() && !SearchKeyTap.shared.isRunning {
-                SearchKeyTap.shared.start()
-            }
+    }
+
+    /// The remap runs only while it is switched on, Archicad is installed and
+    /// Accessibility is granted. Anything less and the tap is stopped, so the
+    /// Settings row and the real behaviour cannot disagree.
+    private var shouldRunSearchRemap: Bool {
+        Settings.shared.searchRemapEnabled && Archicad.isInstalled() && AXIsProcessTrusted()
+    }
+
+    /// Called after the Settings row changes the toggle or the trigger.
+    func updateSearchRemap() {
+        if shouldRunSearchRemap {
+            SearchKeyTap.shared.start()
+        } else {
+            SearchKeyTap.shared.stop()
         }
     }
 

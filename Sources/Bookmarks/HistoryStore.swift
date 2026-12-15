@@ -23,7 +23,7 @@ final class HistoryStore: ObservableObject {
     }
 
     nonisolated static var defaultFileURL: URL {
-        AppPaths.file("history.json")
+        AppPaths.file("path-history.json")
     }
 
     func load() {

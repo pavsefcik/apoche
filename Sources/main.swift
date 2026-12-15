@@ -84,7 +84,7 @@ func runSelfTest() -> Bool {
     let build = info["CFBundleVersion"] as? String ?? ""
 
     check("bundle id", bundleID == "com.pavel.apoche", bundleID)
-    check("version", version == "0.201.0" && build == "5", "\(version) (\(build))")
+    check("version", version == "0.202.1" && build == "6", "\(version) (\(build))")
 
     let bundlePath = Bundle.main.bundlePath
     let signature = runProcess("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundlePath])
@@ -106,7 +106,7 @@ func runSelfTest() -> Bool {
     let identityOK = identities.status == 0 && identities.output.contains("Apoche Local Signing")
     check("signing identity", identityOK, "Apoche Local Signing")
 
-    // The three list faces load the migrated data files from disk.
+    // The three list faces load their data files from disk.
     let bookmarkStore = BookmarkStore()
     bookmarkStore.load()
     check("bookmarks", bookmarkStore.lastError == nil,
@@ -121,9 +121,6 @@ func runSelfTest() -> Bool {
     copyStore.load()
     check("copy history", copyStore.lastError == nil,
           "\(copyStore.rows.count) entries")
-
-    check("migration", FileManager.default.fileExists(atPath: dataDirectory().path),
-          dataDirectory().path)
 
     // The HUD panel is built from the same code the app uses, so a broken
     // configuration fails here instead of only in a screenshot.
@@ -217,82 +214,55 @@ func runSelfTest() -> Bool {
             && HotKeyValidation.conflict(for: freeCombo) == nil,
           "Copy Path \(HotKeyValidation.copyPathCombo.display) rejected · \(freeCombo.display) accepted")
 
-    // Migration hardening, against throwaway fixtures so the owner's real
-    // Alt Right and Apoché folders are never touched.
+    // Data-folder migration: the path history moved from history.json to
+    // path-history.json. Throwaway fixtures, so the owner's real folder is
+    // never touched.
     let fixtureRoot = FileManager.default.temporaryDirectory
         .appendingPathComponent("apoche-selftest-\(getpid())", isDirectory: true)
     try? FileManager.default.removeItem(at: fixtureRoot)
     try? FileManager.default.createDirectory(at: fixtureRoot, withIntermediateDirectories: true)
 
-    func fixtureDefaults(_ label: String) -> (defaults: UserDefaults, suite: String) {
-        let suite = "apoche.selftest.\(label).\(getpid())"
-        return (UserDefaults(suiteName: suite)!, suite)
-    }
-
     do {
-        let (defaults, suite) = fixtureDefaults("missing")
-        let outcome = StartupMigration.migrate(
-            defaults: defaults,
-            altRightDefaults: nil,
-            source: fixtureRoot.appendingPathComponent("absent"),
-            target: fixtureRoot.appendingPathComponent("missing-target")
-        )
-        check("migration missing source",
-              outcome.completed && outcome.copiesFailed == 0
-                && outcome.decisions.contains { $0.contains("not found") }
-                && defaults.bool(forKey: StartupMigration.migratedKey),
-              outcome.decisions.joined(separator: "; "))
-        defaults.removePersistentDomain(forName: suite)
-    }
+        let folder = fixtureRoot.appendingPathComponent("rename", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let legacy = folder.appendingPathComponent("history.json")
+        let current = folder.appendingPathComponent("path-history.json")
+        try? Data("[]".utf8).write(to: legacy)
+        var notes: [String] = []
+        let moved = AppPaths.migrateLegacyHistoryFile(in: folder) { notes.append($0) }
+        let again = AppPaths.migrateLegacyHistoryFile(in: folder) { notes.append($0) }
+        check("legacy history rename",
+              moved && !again
+                && FileManager.default.fileExists(atPath: current.path)
+                && !FileManager.default.fileExists(atPath: legacy.path),
+              notes.joined(separator: "; "))
 
-    do {
-        let (defaults, suite) = fixtureDefaults("corrupt")
-        let source = fixtureRoot.appendingPathComponent("corrupt-source")
-        let target = fixtureRoot.appendingPathComponent("corrupt-target")
-        try? FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
-        try? Data("{not json".utf8).write(to: source.appendingPathComponent("bookmarks.json"))
-        let outcome = StartupMigration.migrate(
-            defaults: defaults,
-            altRightDefaults: nil,
-            source: source,
-            target: target
-        )
-        check("migration corrupt source",
-              outcome.completed && outcome.copiesFailed == 0
-                && outcome.decisions.contains { $0.contains("not valid JSON") }
-                && FileManager.default.fileExists(
-                    atPath: target.appendingPathComponent("bookmarks.json").path
-                ),
-              outcome.decisions.joined(separator: "; "))
-        defaults.removePersistentDomain(forName: suite)
-    }
-
-    if geteuid() != 0 {
-        do {
-            let (defaults, suite) = fixtureDefaults("failure")
-            let source = fixtureRoot.appendingPathComponent("failure-source")
-            let target = fixtureRoot.appendingPathComponent("failure-target")
-            try? FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
-            try? Data("[]".utf8).write(to: source.appendingPathComponent("bookmarks.json"))
-            try? FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
-            try? FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: target.path)
-            let outcome = StartupMigration.migrate(
-                defaults: defaults,
-                altRightDefaults: nil,
-                source: source,
-                target: target
-            )
-            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: target.path)
-            check("migration copy failure",
-                  !outcome.completed && outcome.copiesFailed == 1
-                    && !defaults.bool(forKey: StartupMigration.migratedKey)
-                    && outcome.decisions.contains { $0.hasPrefix("FAIL bookmarks.json") },
-                  outcome.decisions.joined(separator: "; "))
-            defaults.removePersistentDomain(forName: suite)
-        }
+        let both = fixtureRoot.appendingPathComponent("both", isDirectory: true)
+        try? FileManager.default.createDirectory(at: both, withIntermediateDirectories: true)
+        let legacyBoth = both.appendingPathComponent("history.json")
+        let currentBoth = both.appendingPathComponent("path-history.json")
+        try? Data("[\"old\"]".utf8).write(to: legacyBoth)
+        try? Data("[\"new\"]".utf8).write(to: currentBoth)
+        let movedBoth = AppPaths.migrateLegacyHistoryFile(in: both)
+        check("legacy history keeps current",
+              !movedBoth
+                && (try? Data(contentsOf: currentBoth)) == Data("[\"new\"]".utf8)
+                && FileManager.default.fileExists(atPath: legacyBoth.path),
+              "path-history.json left untouched")
     }
 
     try? FileManager.default.removeItem(at: fixtureRoot)
+
+    // Update check: version ordering for GitHub release tags.
+    check("update version compare",
+          UpdateCheck.isNewer("v0.202.2", than: "0.202.1 (6)")
+            && UpdateCheck.isNewer("0.202.1", than: "0.202.1-rc1")
+            && UpdateCheck.isNewer("0.202.2-rc1", than: "0.202.1")
+            && UpdateCheck.isNewer("0.202.1-rc10", than: "0.202.1-rc2")
+            && !UpdateCheck.isNewer("v0.202.1-rc1", than: "0.202.1")
+            && !UpdateCheck.isNewer("v0.202.1", than: "0.202.1 (6)")
+            && !UpdateCheck.isNewer("garbage", than: "0.202.1"),
+          "v0.202.2 > 0.202.1 · final > rc1 · rc10 > rc2 · rc1 < 0.202.1")
 
     // Real focus, not synthesised keystrokes. Each face now opens in command
     // mode (the list has the keys), and the space leader arms the search field.
@@ -397,7 +367,7 @@ func runSelfTest() -> Bool {
 let arguments = CommandLine.arguments
 
 if arguments.contains("--version") {
-    print("Apoché 0.201.0 (5)")
+    print("Apoché 0.202.1 (6)")
     exit(0)
 }
 

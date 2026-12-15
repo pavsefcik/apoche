@@ -53,7 +53,7 @@ echo
 echo "===== --version"
 VERSION="$("$BINARY" --version 2>&1)"
 echo "$VERSION"
-if [ "$VERSION" = "Apoché 0.201.0 (5)" ]; then pass "--version"; else fail "--version"; fi
+if [ "$VERSION" = "Apoché 0.202.1 (6)" ]; then pass "--version"; else fail "--version"; fi
 
 echo
 echo "===== --selftest"
@@ -80,7 +80,7 @@ else
 fi
 for name in "onboarding" "accessibility" "pane vocabulary" "pane in use" "accessibility scope" \
             "screen recording" "automation mapping" "automation finder" "login item" "onboarding window" \
-            "settings window" "migration missing source" "migration corrupt source" "migration copy failure"; do
+            "settings window" "legacy history rename" "legacy history keeps current" "update version compare"; do
   if printf '%s\n' "$SELFTEST_OUT" | grep -q "^ok  $name "; then
     pass "selftest: $name"
   else

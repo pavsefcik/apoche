@@ -66,6 +66,10 @@ final class HUDModel: ObservableObject {
     /// need two backspaces.
     @Published private(set) var blurGeneration = 0
 
+    /// True while ⌘ is held in the panel: the footer swaps the bare-letter
+    /// hints for their command forms (`A` → `⌘1`, `space` → `⌘F`).
+    @Published private(set) var commandHeld = false
+
     let demoRows: Int?
 
     let bookmarks = BookmarksPanelModel(store: .shared)
@@ -148,9 +152,15 @@ final class HUDModel: ObservableObject {
 
     // MARK: New file picker
 
+    func setCommandHeld(_ held: Bool) {
+        guard commandHeld != held else { return }
+        commandHeld = held
+    }
+
     func beginNewFilePicker() {
         newFileSelection = 0
         isPickingNewFile = true
+        commandHeld = false
     }
 
     func cancelNewFilePicker() {

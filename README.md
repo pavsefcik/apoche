@@ -99,24 +99,20 @@ and a denial is final until `tccutil reset AppleEvents com.pavel.apoche`. Hence
 the **Connect Finder** button, and hence no prompt on a timer or from
 `--selftest`.
 
-## Migration
+## Data folder
 
-On first launch Apoché copies (never moves, never overwrites) Alt Right's
-`bookmarks.json`, `history.json` and `copy-history.json` from
-`~/Library/Application Support/Alt Right/` into
-`~/Library/Application Support/Apoché/`, imports `quickPanelMode` and
-`lastPickedPath` from the old defaults domain, and logs every decision to
-`migration-log.txt` in the data directory. `apoche.migrated` is set only when
-no copy failed, so a partial migration retries. The source folder is left
-untouched for rollback. The same copy can be re-run by hand with
-`./scripts/migrate.sh`.
+Everything lives in `~/Library/Application Support/Apoché/`: `bookmarks.json`,
+`path-history.json` and `copy-history.json`. Older builds called the path
+history `history.json`; on launch it is renamed once to `path-history.json`.
+Back up by copying the folder out, restore by copying the files back in —
+**Reveal Data Folder (for Export/Import)** in Settings opens it.
 
 ## Test hooks
 
 ```sh
-build/Apoché.app/Contents/MacOS/Apoche --version        # Apoché 0.201.0 (5)
+build/Apoché.app/Contents/MacOS/Apoche --version        # Apoché 0.202.1 (6)
 build/Apoché.app/Contents/MacOS/Apoche --selftest       # bundle, signature, data, HUD,
-                                                        # hotkey, onboarding/permissions, migration
+                                                        # hotkey, onboarding/permissions, data, versions
 build/Apoché.app/Contents/MacOS/Apoche --list           # running Archicad instances
 build/Apoché.app/Contents/MacOS/Apoche --show apps --demo-rows 3
 build/Apoché.app/Contents/MacOS/Apoche --show bookmarks --query err
@@ -157,7 +153,9 @@ focused. Escape steps back one level (editor → delete mode → filter → pane
 `Settings…` in the menu-bar menu and the HUD gear open the same window:
 
 - **Shortcuts** — record `⌘⌥A`; refuses Copy Path's combination and any
-  combination another app already owns.
+  combination another app already owns. **Search in ArchiCAD** has an on/off
+  switch and its own key recorder (default `⌘K` → `⌥⌘⇧S`); it is greyed out
+  when Archicad is not installed.
 - **Opening** — New window / New tab for folders opened from bookmarks and path
   history, on the right of its label; tabs need Accessibility.
 - **Bookmarks** — live counts with **Manage** (opens the Bookmarks face) and
@@ -168,14 +166,15 @@ focused. Escape steps back one level (editor → delete mode → filter → pane
 Permission rows are one line each: name, status and the button that fixes it —
 no explanatory paragraphs.
 - **Permissions** — the same live rows as onboarding.
-- **About** — app icon, `Apoché 0.201.0 (5)`, bundle id and the data folder.
+- **About** — app icon, `Apoché 0.202.1 (6)`, bundle id and
+  **Reveal Data Folder (for Export/Import)**.
 
 ## Layout
 
 ```
 Sources/     app code (menu bar, HUD, faces, Finder glue, Archicad, settings)
 Resources/   Info.plist, generated AppIcon.icns + preview, en.lproj
-scripts/     setup-signing.sh, gen_icon.swift, migrate.sh, smoke.sh
+scripts/     setup-signing.sh, gen_icon.swift, smoke.sh
 build.sh     swiftc build + signing
 install.sh   build → /Applications → lsregister → relaunch
 ```
