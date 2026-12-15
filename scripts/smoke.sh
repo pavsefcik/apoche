@@ -53,7 +53,7 @@ echo
 echo "===== --version"
 VERSION="$("$BINARY" --version 2>&1)"
 echo "$VERSION"
-if [ "$VERSION" = "Apoché 0.202.1 (6)" ]; then pass "--version"; else fail "--version"; fi
+if [ "$VERSION" = "Apoché 0.201.0-rc2 (6)" ]; then pass "--version"; else fail "--version"; fi
 
 echo
 echo "===== --selftest"

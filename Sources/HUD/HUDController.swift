@@ -72,6 +72,14 @@ final class HUDController: NSObject {
     /// app really was Finder.
     var applicationBeforeHUD: NSRunningApplication? { previousApp }
 
+    /// Settings from the HUD (header gear, or ⌘,): the panel is a launcher, not
+    /// a window to stack Settings on top of, so it closes first and Settings
+    /// opens on its own. No focus restore — Settings is the window taking over.
+    private func showSettingsFromHUD() {
+        hide(restoringFocus: false)
+        onShowSettings?()
+    }
+
     // MARK: Visibility
 
     func toggle() {
@@ -210,7 +218,7 @@ final class HUDController: NSObject {
         "up": (126, "\u{F700}"), "down": (125, "\u{F701}"),
         "left": (123, "\u{F702}"), "right": (124, "\u{F703}"),
         "tab": (48, "\t"), "backspace": (51, "\u{8}"), "d": (2, "d"),
-        "u": (32, "u"), "z": (6, "z"),
+        "u": (32, "u"), "z": (6, "z"), "comma": (43, ","),
     ]
 
     private func performTestKey(_ token: String) {
@@ -289,14 +297,7 @@ final class HUDController: NSObject {
 
         let root = HUDView(
             model: model,
-            onShowSettings: { [weak self] in
-                guard let self else { return }
-                // The panel is a launcher, not a window to stack Settings on
-                // top of: close it first, then open Settings on its own. No
-                // focus restore — Settings is the window taking over.
-                self.hide(restoringFocus: false)
-                self.onShowSettings?()
-            },
+            onShowSettings: { [weak self] in self?.showSettingsFromHUD() },
             onCloseHUD: { [weak self] in self?.hide(restoringFocus: false) }
         )
         let hosting = NSHostingView(rootView: root)
@@ -477,8 +478,8 @@ final class HUDController: NSObject {
     ///
     /// Command mode (at rest): space arms the search field and types nothing,
     /// `A B P C S M N` are commands, `R` reloads the window list, `⌘1…⌘4`,
-    /// `⇥` and `← →` switch face. Search mode: everything types, except `↩`,
-    /// the arrows and `esc`.
+    /// `⇥` and `← →` switch face, `⌘,` opens Settings. Search mode: everything
+    /// types, except `↩`, the arrows and `esc`.
     ///
     /// A consumed key is returned as `true`; a key let through reaches the
     /// responder chain, and an *unhandled* `keyDown` there is what AppKit
@@ -502,6 +503,13 @@ final class HUDController: NSObject {
 
         if event.keyCode == 53 {
             stepBack()
+            return true
+        }
+
+        // ⌘, opens Settings, the standard macOS shortcut. Deliberately not in
+        // the footer: the row has no room for every standard combination.
+        if command, !option, !control, !shift, event.keyCode == 43 {
+            showSettingsFromHUD()
             return true
         }
 

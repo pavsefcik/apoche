@@ -360,6 +360,7 @@ private struct SettingsCard<Content: View>: View {
 @MainActor
 final class SettingsWindowController {
     private var window: NSWindow?
+    private var deactivationObserver: NSObjectProtocol?
 
     /// Builds the window without ordering it in, for `--selftest`.
     func isConfigured() -> Bool {
@@ -388,7 +389,24 @@ final class SettingsWindowController {
             self.window = window
         }
         AppActivation.activate()
-        window?.makeKeyAndOrderFront(nil)
+        if let window {
+            // Settings must open on top of whatever is in front, even when
+            // macOS declines to activate the accessory app first. Floating
+            // only while the app is active: switching away lowers it back so
+            // it does not hover over other apps forever.
+            window.level = .floating
+            window.makeKeyAndOrderFront(nil)
+            window.orderFrontRegardless()
+        }
+        if deactivationObserver == nil {
+            deactivationObserver = NotificationCenter.default.addObserver(
+                forName: NSApplication.didResignActiveNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in self?.window?.level = .normal }
+            }
+        }
     }
 
     private func makeWindow(onShowOnboarding: @escaping () -> Void,
@@ -402,6 +420,8 @@ final class SettingsWindowController {
         window.title = "Apoché Settings"
         window.styleMask = [.titled, .closable, .miniaturizable]
         window.isReleasedWhenClosed = false
+        window.level = .floating
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         hosting.view.layoutSubtreeIfNeeded()
         window.setContentSize(hosting.view.fittingSize)
         return window

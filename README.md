@@ -110,7 +110,7 @@ Back up by copying the folder out, restore by copying the files back in —
 ## Test hooks
 
 ```sh
-build/Apoché.app/Contents/MacOS/Apoche --version        # Apoché 0.202.1 (6)
+build/Apoché.app/Contents/MacOS/Apoche --version        # Apoché 0.201.0-rc2 (6)
 build/Apoché.app/Contents/MacOS/Apoche --selftest       # bundle, signature, data, HUD,
                                                         # hotkey, onboarding/permissions, data, versions
 build/Apoché.app/Contents/MacOS/Apoche --list           # running Archicad instances
@@ -166,7 +166,7 @@ focused. Escape steps back one level (editor → delete mode → filter → pane
 Permission rows are one line each: name, status and the button that fixes it —
 no explanatory paragraphs.
 - **Permissions** — the same live rows as onboarding.
-- **About** — app icon, `Apoché 0.202.1 (6)`, bundle id and
+- **About** — app icon, `Apoché 0.201.0-rc2 (6)`, bundle id and
   **Reveal Data Folder (for Export/Import)**.
 
 ## Layout

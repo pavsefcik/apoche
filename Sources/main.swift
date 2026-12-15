@@ -84,7 +84,7 @@ func runSelfTest() -> Bool {
     let build = info["CFBundleVersion"] as? String ?? ""
 
     check("bundle id", bundleID == "com.pavel.apoche", bundleID)
-    check("version", version == "0.202.1" && build == "6", "\(version) (\(build))")
+    check("version", version == "0.201.0-rc2" && build == "6", "\(version) (\(build))")
 
     let bundlePath = Bundle.main.bundlePath
     let signature = runProcess("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundlePath])
@@ -255,14 +255,14 @@ func runSelfTest() -> Bool {
 
     // Update check: version ordering for GitHub release tags.
     check("update version compare",
-          UpdateCheck.isNewer("v0.202.2", than: "0.202.1 (6)")
-            && UpdateCheck.isNewer("0.202.1", than: "0.202.1-rc1")
-            && UpdateCheck.isNewer("0.202.2-rc1", than: "0.202.1")
-            && UpdateCheck.isNewer("0.202.1-rc10", than: "0.202.1-rc2")
-            && !UpdateCheck.isNewer("v0.202.1-rc1", than: "0.202.1")
-            && !UpdateCheck.isNewer("v0.202.1", than: "0.202.1 (6)")
-            && !UpdateCheck.isNewer("garbage", than: "0.202.1"),
-          "v0.202.2 > 0.202.1 · final > rc1 · rc10 > rc2 · rc1 < 0.202.1")
+          UpdateCheck.isNewer("v0.202.2", than: "0.201.0-rc2 (6)")
+            && UpdateCheck.isNewer("0.201.0", than: "0.201.0-rc2")
+            && UpdateCheck.isNewer("0.201.1-rc1", than: "0.201.0")
+            && UpdateCheck.isNewer("0.201.0-rc10", than: "0.201.0-rc2")
+            && !UpdateCheck.isNewer("v0.201.0-rc1", than: "0.201.0-rc2")
+            && !UpdateCheck.isNewer("v0.201.0-rc2", than: "0.201.0-rc2 (6)")
+            && !UpdateCheck.isNewer("garbage", than: "0.201.0-rc2"),
+          "0.202.2 > rc2 · final > rc2 · rc10 > rc2 · rc1 < rc2")
 
     // Real focus, not synthesised keystrokes. Each face now opens in command
     // mode (the list has the keys), and the space leader arms the search field.
@@ -367,7 +367,7 @@ func runSelfTest() -> Bool {
 let arguments = CommandLine.arguments
 
 if arguments.contains("--version") {
-    print("Apoché 0.202.1 (6)")
+    print("Apoché 0.201.0-rc2 (6)")
     exit(0)
 }
 
