@@ -51,6 +51,10 @@ struct HUDFooter: View {
 
     private var hintRow: some View {
         HStack(spacing: 6) {
+            // ← → switch faces while the filter is empty; with text they move
+            // the caret instead. First in the row so the row starts with face
+            // navigation, before selecting and direct-row jumps.
+            hint("\u{2190} \u{2192}", "Switch")
             hint("\u{21A9}", "Select")
             hint("1\u{2013}9", "Direct", modifiers: "\u{2318}")
             hint("esc", "Close")

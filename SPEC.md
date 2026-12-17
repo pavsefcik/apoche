@@ -105,7 +105,7 @@ layout jumping on every face switch. `show()` sizes the panel before it is order
 ├────────────────────────────────────────────────────────────────┤
 │ content                                                        │
 ├────────────────────────────────────────────────────────────────┤
-│ ↩ Select  ⌘1–9 Direct  esc Close  ⌘N New File   …   ⌥⌘C Copy Path in Finder │ 26 pt
+│ ← → Switch  ↩ Select  ⌘1–9 Direct  esc Close  ⌘N New File   …   ⌥⌘C Copy Path in Finder │ 26 pt
 │ ⌘A Apps  ⌘B Bookmarks  ⌘P Path History  ⌘C Copy History  … ⌘M Merge All Finder Windows │ 26 pt
 │                                                                │ 5 pt inset
 └────────────────────────────────────────────────────────────────┘
@@ -119,13 +119,11 @@ column, then a label, centred in a 26 pt row; `HUDFooter.height` is two of those
 `HUDFooter.bottomInset` (5 pt of breathing room under the last row) = 57. Nothing may be
 inserted below the rows: the inset is part of the height the window is sized from.
 
-- **Row 1** is hints from the left — `↩ Select`, `⌘1–9 Direct`, `esc Close`, `⌘N New File` —
-  with `⌥⌘C Copy Path in Finder` always right-aligned.
+- **Row 1** is hints from the left — `← → Switch`, `↩ Select`, `⌘1–9 Direct`, `esc Close`,
+  `⌘N New File` — with `⌥⌘C Copy Path in Finder` always right-aligned.
   `⌘R Reload` is *not* in this row: it is a command of the Apps face and lives in that face's
   action bar, which keeps one row of the same width for all four faces.
-  `← →` change face while the filter is empty but are **not** in the footer: the row has two
-  edges and the Finder note owns one. (They are documented in §3 Keys; with text in the field
-  they move the caret.)
+  `← →` switch faces while the filter is empty; with text in the field they move the caret.
   It is the one entry the HUD does not run (Finder's own command, listed for reference, never
   registered), so the margin is where it belongs rather than in the run of commands.
 - **Row 2** is buttons: the four faces (`⌘A ⌘B ⌘P ⌘C`), then right-aligned `⌘M` Merge All
@@ -133,7 +131,7 @@ inserted below the rows: the inset is part of the height the window is sized fro
   Save key: `⌘S` lives in the action bar of the two faces that use it, and the active face
   lights its letter in the accent colour.
 - The 640 pt width is a hard budget. 34 pt keycaps and 6 pt row spacing are what fit both rows
-  at full size: row 1 ≈ 640 pt (four hints plus the Finder note), row 2 ≈ 617 pt
+  at full size: row 1 ≈ 640 pt (five hints plus the Finder note), row 2 ≈ 617 pt
   (`Merge All Finder Windows`). Labels carry `minimumScaleFactor(0.85)` as a net for longer
   localisations, not as the default look.
 - `⇧⌘G Go to Folder` is not in the footer: it is Finder's, and it has no row to live in.
