@@ -13,7 +13,7 @@ when this file is silent, the two source repos are the reference.
 | | |
 | --- | --- |
 | Display name | **Apoché** (accent kept in every user-visible string) |
-| Version | **0.201.0-rc2** (`CFBundleShortVersionString`), build 6 |
+| Version | **0.201.0-rc3** (`CFBundleShortVersionString`), build 6 |
 | Deployment floor | **macOS 26.0** (`-target arm64-apple-macos26.0`) |
 | Build | `swiftc` + scripts only — **no `.xcodeproj`, no `xcodebuild`** |
 | Swift language mode | `-swift-version 5` (ports 9k lines of existing code; do not migrate to 6 now) |
@@ -105,8 +105,8 @@ layout jumping on every face switch. `show()` sizes the panel before it is order
 ├────────────────────────────────────────────────────────────────┤
 │ content                                                        │
 ├────────────────────────────────────────────────────────────────┤
-│ ↑↓ Move  space Search  ↩ Select  1–9 Direct  esc Close  N New File   …   ⌥⌘C Copy Path in Finder │ 26 pt
-│ A Apps  B Bookmarks  P Path History  C Copy History  … M Merge All Finder Windows │ 26 pt
+│ ↩ Select  ⌘1–9 Direct  esc Close  ⌘N New File   …   ⌥⌘C Copy Path in Finder │ 26 pt
+│ ⌘A Apps  ⌘B Bookmarks  ⌘P Path History  ⌘C Copy History  … ⌘M Merge All Finder Windows │ 26 pt
 │                                                                │ 5 pt inset
 └────────────────────────────────────────────────────────────────┘
 ```
@@ -119,20 +119,21 @@ column, then a label, centred in a 26 pt row; `HUDFooter.height` is two of those
 `HUDFooter.bottomInset` (5 pt of breathing room under the last row) = 57. Nothing may be
 inserted below the rows: the inset is part of the height the window is sized from.
 
-- **Row 1** is hints from the left — `↑↓ Move`, `space Search`, `↩ Select`, `1–9 Direct`,
-  `esc Close`, `N New File` — with `⌥⌘C Copy Path in Finder` always right-aligned.
-  `R Reload` is *not* in this row: it is a command of the Apps face and lives in that face's
+- **Row 1** is hints from the left — `↩ Select`, `⌘1–9 Direct`, `esc Close`, `⌘N New File` —
+  with `⌥⌘C Copy Path in Finder` always right-aligned.
+  `⌘R Reload` is *not* in this row: it is a command of the Apps face and lives in that face's
   action bar, which keeps one row of the same width for all four faces.
-  `← →` change face at rest but are **not** in the footer: the row has two edges and the Finder
-  note owns one. (They are documented in §3 Keys; inside the field they move the caret.)
+  `← →` change face while the filter is empty but are **not** in the footer: the row has two
+  edges and the Finder note owns one. (They are documented in §3 Keys; with text in the field
+  they move the caret.)
   It is the one entry the HUD does not run (Finder's own command, listed for reference, never
   registered), so the margin is where it belongs rather than in the run of commands.
-- **Row 2** is buttons: the four faces, then right-aligned `M` Merge All Finder Windows — a HUD
-  command, so next to the faces because it acts on what they list. No Save key: `S` lives in the
-  action bar of the two faces that use it, and the active face lights its letter in the accent
-  colour.
+- **Row 2** is buttons: the four faces (`⌘A ⌘B ⌘P ⌘C`), then right-aligned `⌘M` Merge All
+  Finder Windows — a HUD command, so next to the faces because it acts on what they list. No
+  Save key: `⌘S` lives in the action bar of the two faces that use it, and the active face
+  lights its letter in the accent colour.
 - The 640 pt width is a hard budget. 34 pt keycaps and 6 pt row spacing are what fit both rows
-  at full size: row 1 ≈ 640 pt (six hints plus the Finder note), row 2 ≈ 617 pt
+  at full size: row 1 ≈ 640 pt (four hints plus the Finder note), row 2 ≈ 617 pt
   (`Merge All Finder Windows`). Labels carry `minimumScaleFactor(0.85)` as a net for longer
   localisations, not as the default look.
 - `⇧⌘G Go to Folder` is not in the footer: it is Finder's, and it has no row to live in.
@@ -151,47 +152,43 @@ The Apps face always exists, so no face can fall back to another.
 
 ### Keys
 
-The panel is a list at rest and a search field only after `space` (or `⌘F`, or a click) arms
-it. That is what lets bare letters be commands without eating a keystroke: nothing is typed
-until the field is armed, and switching faces never deletes what you typed.
+The panel is a **search field from the moment it opens**: every face focuses its filter on
+show and on face switch. Bare letters, digits and space therefore type straight into the
+filter; no leader key is needed and none exists. Every HUD command carries `⌘`, so it can
+never collide with typing.
 
-**Only `space` and `⌘F` arm the field.** A bare letter that is not a command does nothing at
-rest and is swallowed silently — it neither arms the filter nor types its first character.
-
-Arming and leaving search mode are **silent**: a key that the HUD consumes is swallowed by the
-local key monitor, and one it lets through must be handled by the responder chain — an
-unhandled `keyDown` is what AppKit answers with the alert sound. Hence `space` is consumed,
-backspace at rest is consumed, unhandled printable keys are consumed, and `⌫` from an empty
-field disarms in **one** press.
+A key the HUD consumes is swallowed by the local key monitor; a key it lets through reaches
+the responder chain (the focused search field edits its text). The empty-field backspace is
+consumed so it cannot beep, and `esc` steps back one level at a time.
 
 | Key | Action |
 | --- | --- |
 | `⌘⌥A` (global) | open HUD / close if open |
-| `space` / `⌘F` | arm the search field (nothing is typed; a click on the field arms it too) |
-| `A` `B` `P` `C` | faces: Apps, Bookmarks, Path History, Copy History — only while the field is not armed |
-| `S` | save bookmark — only on the Bookmarks and Path History faces (§5) |
-| `M` `1–9` | merge Finders, pick row n |
-| `N` | New File — choose Markdown / plain text / rich text / CSV, write it in Finder's folder |
-| `R` | reload the window list — Apps face only |
+| typing | filters the current face immediately (bare letters, digits and space are text) |
+| `⌘A` `⌘B` `⌘P` `⌘C` | faces: Apps, Bookmarks, Path History, Copy History |
+| `⌘S` | save bookmark — only on the Bookmarks and Path History faces (§5) |
+| `⌘M` | merge Finders |
+| `⌘1…⌘9` | pick row n and open it |
+| `⌘N` | New File — choose Markdown / plain text / rich text / CSV, write it in Finder's folder |
+| `⌘R` | reload the window list — Apps face only |
+| `⇥` / `⇧⇥` | next / previous face |
 | `↑ ↓` / `fn`-arrows | move selection |
-| `← →` | previous / next face at rest (inside the search field they move the caret) |
-| `⌘1…⌘4`, `⇥` / `⇧⇥` | switch face (like a Settings tab), in either mode |
-| `⌫` | from an empty field, leave search mode; with text, delete a character |
+| `← →` | previous / next face while the filter is empty; with text they move the caret |
+| `⌫` | delete a character; an empty field consumes the key |
 | `↩` | open / switch / commit |
-| `⌘C` | copy the selected path, staying in the panel |
-| `⌘S` | Save as Bookmark (§5) |
-| `⌘R` | reload the current face |
+| `⌘,` | open Settings |
 | `⌥⌘C` | Copy Path in Finder — Finder's own Copy as Pathname, listed only |
 | `⇧⌘G` | Go to Path in Finder — Finder's own, listed only |
-| `⌃⌘M` | Merge All Finders |
-| `esc` | inline editor cancel, else delete-mode end, else clear search if non-empty, else leave search mode, else close HUD |
+| `esc` | inline editor cancel, else delete-mode end, else clear search if non-empty, else close HUD |
 
-`⌘1…⌘4`, `⇥` and `⌘R`/`⌘S` are intercepted by the local key monitor, so they work while the
-search field has focus. The HUD runs exactly one Finder command of its own (`M`, Merge All
-Finders); `⌥⌘C` and `⇧⌘G` are Finder's, shown in the footer but neither registered globally nor
-run from the panel. The only global combination Apoché registers is `⌘⌥A`.
+`⌘A…⌘C`, `⌘S`, `⌘R`, `⌘N`, `⌘M`, `⌘1…⌘9`, `⇥` and `⌘,` are intercepted by the local key
+monitor, so they work while the search field has focus. `⌘1…⌘4` are direct-row keys, not a
+hidden face alternate: the faces answer to `⌘A/⌘B/⌘P/⌘C`, `⇥` and the arrows. The HUD runs
+exactly one Finder command of its own (`⌘M`, Merge All Finders); `⌥⌘C` and `⇧⌘G` are Finder's,
+shown in the footer but neither registered globally nor run from the panel. The only global
+combination Apoché registers is `⌘⌥A`.
 
-`N` opens a four-format picker floating just above the footer's `N New File` hint (centred on
+`⌘N` opens a four-format picker floating just above the footer's `⌘N New File` hint (centred on
 it): `↑`/`↓` move the selection, `↩` creates the highlighted format, `M`/`P`/`R`/`C` or `1–4`
 pick one directly, a click picks one, and `esc` — or any other key — dismisses it without
 creating anything.
@@ -234,7 +231,7 @@ mixes every app, the icon is the fastest reading, and it never swaps away on hov
    multi-select, open. Port `QuickPanelModel` + `BookmarkStore` + `BookmarkEditorView` +
    `BookmarkRanker` unchanged, minus popover plumbing.
 2. **Path History** — `HistoryStore` + `HistoryPanelModel` + `HistoryPanelView`.
-   Filter, Copy, Open, `[S] Bookmark`, Delete, Clear All.
+   Filter, Copy, Open, `[⌘S] Bookmark`, Delete, Clear All.
 3. **Copy History** — `CopyHistoryStore` + `CopyHistoryPanelModel` + `CopyHistoryPanelView`.
    Colour/NCS/RAL swatches, tooltips, right-click actions.
 4. **Apps** — see §7: every open window, Archicad pinned on top.
@@ -243,23 +240,23 @@ Search field: focused on open for all four faces; the Apps face gets it when the
 
 ---
 
-## 5. `S` — Bookmark
+## 5. `⌘S` — Bookmark
 
-`S` exists on exactly two faces: the ones that hold a path worth bookmarking. It opens the
+`⌘S` exists on exactly two faces: the ones that hold a path worth bookmarking. It opens the
 inline `BookmarkEditorView` **inside the HUD** (does not close the HUD after save; returns to
 the list with the new row selected and focused). Prefill:
 
 | Face | Prefill |
 | --- | --- |
-| Bookmarks | Finder selection (only when the app before the HUD was Finder) → last picked path → clipboard path — the same as its `[S] Add from Finder` button |
-| Paths | the selected row's path — the same as its `[S] Bookmark` button |
+| Bookmarks | Finder selection (only when the app before the HUD was Finder) → last picked path → clipboard path — the same as its `[⌘S] Add from Finder` button |
+| Paths | the selected row's path — the same as its `[⌘S] Bookmark` button |
 
-Apps and Copy History have **no** `S`: the footer carries no key for it, and bookmarking a
-copy stays the row's own Bookmark action. There, `s` is an ordinary character that does
-nothing at rest and types once the field is armed.
+Apps and Copy History have **no** `⌘S`: the footer carries no key for it, and bookmarking a
+copy stays the row's own Bookmark action. There, `s` is an ordinary character that types into
+the focused search field.
 
-Both faces draw the shortcut inside their action-bar button, with their own words — `[S] Add
-from Finder` and `[S] Bookmark`, one shared `BookmarkActionLabel` and no `+` glyph — so the key
+Both faces draw the shortcut inside their action-bar button, with their own words — `[⌘S] Add
+from Finder` and `[⌘S] Bookmark`, one shared `BookmarkActionLabel` and no `+` glyph — so the key
 is discoverable exactly where it acts, and says what it does there, instead of in a footer row
 that would have to mean four different things.
 
@@ -332,7 +329,7 @@ memory (`ProcessMemory.totals`), because scanning every app's windows that often
 `R Reload` is a footer-style hint at the right of the face's 36 pt action bar, not in the
 footer itself.
 
-**Filter.** `space` arms the search field at the top, like the other three faces; matching is
+**Filter.** The search field at the top is focused on open, like the other three faces; matching is
 case/diacritic-insensitive over app name, title and detail, with every query word required.
 
 Empty states: "No windows open" + hint, "No matches" while filtering.
@@ -350,7 +347,7 @@ Login Items & Extensions for it.
 and `⇧⌘G` are Finder's, and the footer only lists them. Registering `⌥⌘C` globally stole it from
 every other app (Archicad has its own `⌥⌘C`) and was redundant — `PasteboardWatcher` already
 records Finder's copy, so copy and path history stay complete without it. Merge stays the panel
-command `M`. `HotKeyValidation` still reserves `⌥⌘C` so Settings cannot hand it out.
+command `⌘M`. `HotKeyValidation` still reserves `⌥⌘C` so Settings cannot hand it out.
 
 `ShortcutConfig`/`ShortcutStore` now carry only Copy Path; `shortcuts.json` lives in
 `~/Library/Application Support/Apoché/shortcuts.json`. The `apoche://` URL hosts the old
@@ -408,7 +405,7 @@ a permission line from a shell-spawned run.
 | Flag | Effect |
 | --- | --- |
 | `--list` | print one line per running Archicad instance, exit 0 |
-| `--version` | print `Apoché 0.201.0-rc2 (6)`, exit 0 |
+| `--version` | print `Apoché 0.201.0-rc3 (6)`, exit 0 |
 | `--show <mode>` | launch, open the HUD in `apps\|bookmarks\|paths\|copies`, keep running (legacy `archicad` means `apps`) |
 | `--demo-rows <n>` | with `--show apps`: render `n` synthetic Archicad rows plus two app rows (layout QA only) |
 | `--selftest` | must be run via LaunchServices for truthful permission values (see §10). print `ok`/`FAIL` per check (bundle, signature, data dir, hotkey registered, onboarding flag, AX trust, permission-pane vocabulary per OS version, accessibility scope, Screen Recording preflight, Automation → Finder state mapping, Login Item, legacy history rename fixtures, update version ordering), exit non-zero on failure. Never prompts for a permission. |
@@ -457,8 +454,8 @@ glued together.
 2. `./scripts/smoke.sh` green, screenshots of all four faces.
 3. `⌘⌥A` opens the HUD above a full-screen app on another Space; `esc` closes.
 4. All four faces work with the owner's real data (bookmarks, ~19 KB of copies).
-5. `S` saves a bookmark from each face.
-6. New File works from `/Applications/Apoché.app` through `N`, in all four formats.
+5. `⌘S` saves a bookmark from each face.
+6. New File works from `/Applications/Apoché.app` through `⌘N`, in all four formats.
 7. `⌥⌘B`, `⇧⌥⌘B`, `⌃⌘H`, `⌃⌘C` no longer registered; `⌘⌥A` is.
 8. `/Applications/Alt Right.app` and `/Applications/ArchiHUD.app` gone, Apoché running,
    Alt Right data folder intact for rollback.

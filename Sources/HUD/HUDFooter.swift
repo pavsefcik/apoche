@@ -8,9 +8,10 @@ import SwiftUI
 /// group size itself, which read as scattered.
 ///
 /// Row 1 also carries `⌥⌘C Copy Path` (Finder's own, so a mention) and
-/// `N New File`. Row 2 carries the faces and `M` Merge All Finders, which is a
-/// HUD command and sits with them because it acts on the same thing the faces
-/// list: what Finder has open.
+/// `⌘N New File`. Row 2 carries the faces (`⌘A ⌘B ⌘P ⌘C`) and `⌘M` Merge All
+/// Finders, which is a HUD command and sits with them because it acts on the
+/// same thing the faces list: what Finder has open. Every HUD command is a ⌘
+/// combination so bare keys always type into the search field.
 struct HUDFooter: View {
     static let rowHeight: CGFloat = 26
 
@@ -25,10 +26,9 @@ struct HUDFooter: View {
     static let hintRowOffset: CGFloat = 2
 
     /// Width of the keycap column. Every row uses it, so labels line up even
-    /// when one combination is wider than another. 34, not 44: the widest cap is
-    /// `space` at 30 and `⌥⌘C` at 28, and those ten points are what let row 1
-    /// hold six hints plus the right-aligned Finder note, and row 2 carry
-    /// "Merge All Finder Windows", inside the fixed 640 pt panel.
+    /// when one combination is wider than another. 34 fits the widest caps
+    /// (`⌥⌘C`, `⌘1–9`) and still lets row 2 carry "Merge All Finder Windows"
+    /// inside the fixed 640 pt panel.
     private static let capWidth: CGFloat = 34
 
     @ObservedObject var model: HUDModel
@@ -51,11 +51,10 @@ struct HUDFooter: View {
 
     private var hintRow: some View {
         HStack(spacing: 6) {
-            searchHint
             hint("\u{21A9}", "Select")
-            hint("1\u{2013}9", "Direct")
+            hint("1\u{2013}9", "Direct", modifiers: "\u{2318}")
             hint("esc", "Close")
-            // `N` creates a file in Finder's folder from any face; `R Reload`
+            // `⌘N` creates a file in Finder's folder from any face; `⌘R Reload`
             // still reloads the window list, but it lives in that face's action
             // bar so this row stays one width for all four faces.
             newFileHint
@@ -66,12 +65,6 @@ struct HUDFooter: View {
             copyPathHint
         }
         .padding(.horizontal, 12)
-    }
-
-    /// `space Search`, or `⌘F Search` while ⌘ is held: both arm the filter.
-    private var searchHint: some View {
-        hint(model.commandHeld ? "F" : "space", "Search",
-             modifiers: model.commandHeld ? "\u{2318}" : "")
     }
 
     /// Finder's own Copy as Pathname: listed, never run, never registered.
@@ -86,10 +79,10 @@ struct HUDFooter: View {
         Button {
             model.beginNewFilePicker()
         } label: {
-            keyed("N", "New File", active: model.isPickingNewFile)
+            keyed("N", "New File", active: model.isPickingNewFile, modifiers: "\u{2318}")
         }
         .buttonStyle(.plain)
-        .help(L("N \u{2014} New File"))
+        .help(L("\u{2318}N \u{2014} New File"))
     }
 
     // MARK: Row 2 — faces + merge
@@ -106,27 +99,23 @@ struct HUDFooter: View {
             Button {
                 onFinderAction(.mergeWindows)
             } label: {
-                keyed("M", "Merge All Finder Windows", active: false)
+                keyed("M", "Merge All Finder Windows", active: false, modifiers: "\u{2318}")
             }
             .buttonStyle(.plain)
-            .help(L("Merge every open Finder window into one (M)"))
+            .help(L("Merge every open Finder window into one (\u{2318}M)"))
         }
         .padding(.horizontal, 12)
     }
 
     private func modeButton(_ mode: HUDModel.Mode) -> some View {
         let active = model.mode == mode
-        // Holding ⌘ flips the face's bare letter to its command form, so the
-        // footer itself becomes the map of what ⌘ does in the panel.
-        let key = model.commandHeld ? "\(mode.number)" : mode.keyLabel
-        let modifiers = model.commandHeld ? "\u{2318}" : ""
         return Button {
             model.selectMode(mode)
         } label: {
-            keyed(key, mode.title, active: active, modifiers: modifiers)
+            keyed(mode.keyLabel, mode.title, active: active, modifiers: "\u{2318}")
         }
         .buttonStyle(.plain)
-        .help("\(mode.title) (\(mode.letter), or \u{2318}\(mode.number))")
+        .help("\(mode.title) (\u{2318}\(mode.letter))")
     }
 
     // MARK: Shared pieces

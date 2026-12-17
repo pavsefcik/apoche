@@ -129,13 +129,13 @@ struct HUDView: View {
         } else {
             switch model.mode {
             case .apps:
-                AppsView(model: model.apps, focusGeneration: model.focusGeneration, blurGeneration: model.blurGeneration, bodyHeight: model.contentHeight)
+                AppsView(model: model.apps, focusGeneration: model.focusGeneration, bodyHeight: model.contentHeight)
             case .bookmarks:
-                BookmarksView(model: model.bookmarks, focusGeneration: model.focusGeneration, blurGeneration: model.blurGeneration, bodyHeight: model.contentHeight)
+                BookmarksView(model: model.bookmarks, focusGeneration: model.focusGeneration, bodyHeight: model.contentHeight)
             case .paths:
-                PathsView(model: model.paths, focusGeneration: model.focusGeneration, blurGeneration: model.blurGeneration, bodyHeight: model.contentHeight)
+                PathsView(model: model.paths, focusGeneration: model.focusGeneration, bodyHeight: model.contentHeight)
             case .copies:
-                CopiesView(model: model.copies, focusGeneration: model.focusGeneration, blurGeneration: model.blurGeneration, bodyHeight: model.contentHeight)
+                CopiesView(model: model.copies, focusGeneration: model.focusGeneration, bodyHeight: model.contentHeight)
             }
         }
     }

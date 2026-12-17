@@ -6,7 +6,6 @@ import SwiftUI
 struct CopiesView: View {
     @ObservedObject var model: CopiesPanelModel
     let focusGeneration: Int
-    let blurGeneration: Int
     let bodyHeight: CGFloat
 
     @FocusState private var searchFocused: Bool
@@ -33,11 +32,11 @@ struct CopiesView: View {
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
-        .onChange(of: focusGeneration) { _, _ in
+        .onAppear {
             focusSearchField()
         }
-        .onChange(of: blurGeneration) { _, _ in
-            blurSearchField()
+        .onChange(of: focusGeneration) { _, _ in
+            focusSearchField()
         }
         .onChange(of: model.copiedGeneration) { _, _ in
             showCopiedConfirmation()
@@ -47,7 +46,7 @@ struct CopiesView: View {
     private var header: some View {
         HStack(spacing: 12) {
             SearchField(
-                placeholder: L("Press space to filter copy history"),
+                placeholder: L("Filter copy history"),
                 text: $model.query,
                 focus: $searchFocused,
                 onSubmit: model.copySelected
@@ -175,26 +174,19 @@ struct CopiesView: View {
         lastClickID = entry.id
         lastClickAt = now
         model.select(entry)
+        focusSearchField()
     }
 
     private func focusSearchField() {
         // The panel becomes key only after it is on screen; focusing before
         // that leaves the field unfocused and the first keystroke lost. The
-        // task is kept so leaving search mode can cancel a pending focus.
+        // task is kept so a newer focus request can cancel the pending one.
         focusTask?.cancel()
         let task = DispatchWorkItem { searchFocused = true }
         focusTask = task
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: task)
     }
 
-    /// Leaving search mode must also clear SwiftUI's own focus state: telling
-    /// AppKit off the record let the field take the keyboard back, which made
-    /// disarming cost a second backspace.
-    private func blurSearchField() {
-        focusTask?.cancel()
-        focusTask = nil
-        searchFocused = false
-    }
 
     private func showCopiedConfirmation() {
         copyToastTask?.cancel()

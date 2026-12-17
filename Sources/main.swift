@@ -84,7 +84,7 @@ func runSelfTest() -> Bool {
     let build = info["CFBundleVersion"] as? String ?? ""
 
     check("bundle id", bundleID == "com.pavel.apoche", bundleID)
-    check("version", version == "0.201.0-rc2" && build == "6", "\(version) (\(build))")
+    check("version", version == "0.201.0-rc3" && build == "6", "\(version) (\(build))")
 
     let bundlePath = Bundle.main.bundlePath
     let signature = runProcess("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundlePath])
@@ -128,8 +128,8 @@ func runSelfTest() -> Bool {
     let hud = HUDController(demoRows: nil)
     check("hud panel", hud.panelIsConfigured(), "borderless nonactivating floating HUD panel")
 
-    // The faces: the window list always exists and owns the `A` key, and the
-    // other three keep their numbers so `⌘1…⌘4` never shift.
+    // The faces: the window list always exists and owns `⌘A`; the other three
+    // keep their order for the footer and `⇥`/arrow cycling.
     let modes = HUDModel.Mode.allCases
     check("faces",
           modes.map(\.rawValue) == ["apps", "bookmarks", "paths", "copies"]
@@ -255,17 +255,17 @@ func runSelfTest() -> Bool {
 
     // Update check: version ordering for GitHub release tags.
     check("update version compare",
-          UpdateCheck.isNewer("v0.202.2", than: "0.201.0-rc2 (6)")
-            && UpdateCheck.isNewer("0.201.0", than: "0.201.0-rc2")
+          UpdateCheck.isNewer("v0.202.2", than: "0.201.0-rc3 (6)")
+            && UpdateCheck.isNewer("0.201.0", than: "0.201.0-rc3")
             && UpdateCheck.isNewer("0.201.1-rc1", than: "0.201.0")
-            && UpdateCheck.isNewer("0.201.0-rc10", than: "0.201.0-rc2")
-            && !UpdateCheck.isNewer("v0.201.0-rc1", than: "0.201.0-rc2")
-            && !UpdateCheck.isNewer("v0.201.0-rc2", than: "0.201.0-rc2 (6)")
-            && !UpdateCheck.isNewer("garbage", than: "0.201.0-rc2"),
-          "0.202.2 > rc2 · final > rc2 · rc10 > rc2 · rc1 < rc2")
+            && UpdateCheck.isNewer("0.201.0-rc10", than: "0.201.0-rc3")
+            && !UpdateCheck.isNewer("v0.201.0-rc1", than: "0.201.0-rc3")
+            && !UpdateCheck.isNewer("v0.201.0-rc3", than: "0.201.0-rc3 (6)")
+            && !UpdateCheck.isNewer("garbage", than: "0.201.0-rc3"),
+          "0.202.2 > rc3 · final > rc3 · rc10 > rc3 · rc1 < rc3")
 
-    // Real focus, not synthesised keystrokes. Each face now opens in command
-    // mode (the list has the keys), and the space leader arms the search field.
+    // Real focus, not synthesised keystrokes. Every face opens with its search
+    // field focused, so typing filters immediately and commands use ⌘.
     let frontmostBefore = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
     print("· frontmost before: \(frontmostBefore)")
     for mode in [HUDModel.Mode.apps, .bookmarks, .paths, .copies] {
@@ -286,75 +286,70 @@ func runSelfTest() -> Bool {
 
         if let report = focusLater() {
             check("focus \(mode.rawValue)",
-                  report.isKeyWindow && !report.firstResponder.contains("Text"),
-                  "command mode: key=\(report.isKeyWindow) responder=\(report.firstResponder)")
+                  report.isKeyWindow && report.firstResponder.contains("Text"),
+                  "search field focused: key=\(report.isKeyWindow) responder=\(report.firstResponder)")
         } else {
             check("focus \(mode.rawValue)", false, "panel missing")
         }
 
-        // Only space arms the filter now: a bare letter at rest is swallowed.
+        // Bare letters type straight into the filter and never switch faces.
         hud.resetSearchForTests()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        let modeBeforeTyping = hud.model.mode
         hud.performTestKeys(["z", "u"])
         RunLoop.main.run(until: Date().addingTimeInterval(1.4))
-        let idle = hud.searchState()
-        check("letter does not arm \(mode.rawValue)",
-              !idle.armed && idle.text.isEmpty,
-              "armed=\(idle.armed) text=\(idle.text.debugDescription)")
+        let typed = hud.searchState()
+        check("typing straight away \(mode.rawValue)",
+              typed.focused && typed.text == "zu" && hud.model.mode == modeBeforeTyping,
+              "text=\(typed.text.debugDescription) mode=\(hud.model.mode.rawValue)")
 
-        // Space arms the field and types nothing.
-        hud.performTestKeys(["space"])
-        RunLoop.main.run(until: Date().addingTimeInterval(0.9))
-        if let report = hud.focusReport() {
-            check("search \(mode.rawValue)",
-                  report.firstResponder.contains("Text"),
-                  "space armed the field: responder=\(report.firstResponder)")
-        } else {
-            check("search \(mode.rawValue)", false, "panel missing")
-        }
-        let armed = hud.searchState()
-        check("leader silent \(mode.rawValue)",
-              armed.armed && armed.text.isEmpty,
-              "armed=\(armed.armed) text=\(armed.text.debugDescription)")
-
-        // Once armed, the same letters type into the field.
-        hud.performTestKeys(["d", "b"])
-        RunLoop.main.run(until: Date().addingTimeInterval(1.4))
-        check("typing after space \(mode.rawValue)",
-              hud.searchState().text == "db",
-              "text=\(hud.searchState().text.debugDescription)")
-
-        // With text in the field backspace edits, and does not leave search mode.
+        // With text in the field backspace edits it.
         hud.performTestKeys(["backspace"])
         RunLoop.main.run(until: Date().addingTimeInterval(0.9))
         let edited = hud.searchState()
         check("backspace edits \(mode.rawValue)",
-              edited.armed && edited.text == "d",
-              "armed=\(edited.armed) text=\(edited.text.debugDescription)")
+              edited.focused && edited.text == "z",
+              "focused=\(edited.focused) text=\(edited.text.debugDescription)")
 
-        // The first press deletes “d”; the second meets an empty field and
-        // leaves search mode in one press, as before.
-        hud.performTestKeys(["backspace", "backspace"])
-        RunLoop.main.run(until: Date().addingTimeInterval(1.4))
-        let backspaceDisarmed = hud.searchState()
-        check("backspace leaves search \(mode.rawValue)",
-              !backspaceDisarmed.armed,
-              "armed=\(backspaceDisarmed.armed) text=\(backspaceDisarmed.text.debugDescription)")
+        // The second press empties the field and leaves it focused for typing.
+        hud.performTestKeys(["backspace"])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.9))
+        let cleared = hud.searchState()
+        check("backspace clears \(mode.rawValue)",
+              cleared.focused && cleared.text.isEmpty,
+              "focused=\(cleared.focused) text=\(cleared.text.debugDescription)")
 
+        let modeBeforeTab = hud.model.mode
         hud.performTestKeys(["tab"])
-        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
-        let tabbed = hud.searchState().armed == false
-        check("tab cycles face \(mode.rawValue)", tabbed,
-              "face now \(hud.model.mode.rawValue), search armed=\(hud.searchState().armed)")
+        RunLoop.main.run(until: Date().addingTimeInterval(0.9))
+        check("tab cycles face \(mode.rawValue)",
+              hud.model.mode != modeBeforeTab && hud.searchState().focused,
+              "face now \(hud.model.mode.rawValue), search focused=\(hud.searchState().focused)")
 
+        let modeBeforeArrow = hud.model.mode
         hud.performTestKeys(["right"])
         RunLoop.main.run(until: Date().addingTimeInterval(0.7))
-        check("arrow cycles face \(mode.rawValue)", hud.searchState().armed == false,
+        check("arrow cycles face \(mode.rawValue)",
+              hud.model.mode != modeBeforeArrow && hud.searchState().focused,
               "face now \(hud.model.mode.rawValue)")
 
         hud.hide(restoringFocus: true)
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
     }
+
+    // The faces answer to ⌘A/⌘B/⌘P/⌘C; bare letters just type.
+    hud.show(mode: .paths)
+    RunLoop.main.run(until: Date().addingTimeInterval(1.0))
+    for (token, expected) in [("cmd-a", HUDModel.Mode.apps), ("cmd-b", .bookmarks),
+                              ("cmd-p", .paths), ("cmd-c", .copies)] {
+        hud.performTestKeys([token])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+        check("command \(token) selects \(expected.rawValue)",
+              hud.model.mode == expected && hud.searchState().focused,
+              "face \(hud.model.mode.rawValue), search focused=\(hud.searchState().focused)")
+    }
+    hud.hide(restoringFocus: true)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.3))
     let frontmostAfter = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
     print("· frontmost after: \(frontmostAfter)")
 
@@ -367,7 +362,7 @@ func runSelfTest() -> Bool {
 let arguments = CommandLine.arguments
 
 if arguments.contains("--version") {
-    print("Apoché 0.201.0-rc2 (6)")
+    print("Apoché 0.201.0-rc3 (6)")
     exit(0)
 }
 

@@ -2,7 +2,7 @@
 
 A macOS menu-bar HUD for Archicad work: one `⌘⌥A` panel with every open window,
 running Archicad instances, bookmarks, path history and copy history. New File
-lives in the HUD under `N`. There is one panel, no Dock icon and no popovers.
+lives in the HUD under `⌘N`. There is one panel, no Dock icon and no popovers.
 
 `SPEC.md` is the source of truth for behaviour and layout.
 
@@ -39,30 +39,26 @@ once more, because the app is signed by a new identity.
 | Key | Action |
 | --- | --- |
 | `⌘⌥A` | open / close the HUD (global) |
-| `space` | arm the search field — the `space Search` cap in the footer (silent: nothing is typed, and a space *inside* the query still types normally) |
-| `⌘F` | same, for anyone who does not know the leader |
-| `A` `B` `P` `C` | Apps · Bookmarks · Path History · Copy History |
-| `⌘1`–`⌘4`, `⇥` | the same faces, natively |
-| `←` `→` | previous / next face while the panel is at rest (inside the search field they move the caret) |
+| typing | filters the current face straight away — the search field is focused on open, so bare letters, digits and space are always text |
+| `⌘A` `⌘B` `⌘P` `⌘C` | Apps · Bookmarks · Path History · Copy History |
+| `⇥` / `⇧⇥`, `←` `→` | the same faces; `← →` move the caret while the filter has text |
 | `↑` `↓` | move selection (the `Move` cap in the footer) |
 | `↩` | open / switch / commit |
 | `⌥↩` | open in the other container (new window ↔ new tab) |
-| `S` | the action-bar button of the face you are on: `[S] Add from Finder` (Bookmarks) or `[S] Bookmark` (Path History) |
-| `1`–`9` | pick row n and open it — rows are numbered, and the number follows filter and sort |
-| `N` | New File — asks for the format, then creates it in Finder's insertion folder and reveals it |
-| `M` | Merge All Finders |
-| `R` | reload the window list (Apps face only; the list faces track their stores live) |
-| `⌫` | from an empty search field, leave search mode (one press); with text, it just deletes a character |
-| `esc` | cancel editor, end delete mode, clear search, leave search mode, then close |
+| `⌘S` | the action-bar button of the face you are on: `[⌘S] Add from Finder` (Bookmarks) or `[⌘S] Bookmark` (Path History) |
+| `⌘1`–`⌘9` | pick row n and open it — rows are numbered, and the number follows filter and sort |
+| `⌘N` | New File — asks for the format, then creates it in Finder's insertion folder and reveals it |
+| `⌘M` | Merge All Finders |
+| `⌘R` | reload the window list (Apps face only; the list faces track their stores live) |
+| `⌘,` | Settings |
+| `⌫` | deletes a character; an empty field consumes the key |
+| `esc` | cancel editor, end delete mode, clear search, then close |
 | `⌥⌘C` | Finder's Copy as Pathname — listed for reference, Apoché does not register or run it |
 | `⇧⌘G` | Finder's Go to Folder — likewise Finder's own (no longer listed in the HUD) |
 
-**The panel is a list at rest.** Bare letters are commands only because the search
-field does not take the keyboard until `space` (or `⌘F`, or a click) arms it — so
-typing never switches faces, and switching faces never eats a keystroke. Arming is
-silent (no alert sound): the leader key is consumed by the key monitor instead of
-being left for AppKit to beep at. A bare letter that is not a command does nothing
-at rest; only `space` and `⌘F` arm the filter.
+**There is no search-arming leader any more.** The panel opens with the search
+field focused on every face, so typing filters immediately and `space` is just a
+space. Every HUD command carries `⌘`, which keeps bare keys free for text.
 
 `⌘⌥A` is the HUD hot key and the only global combination Apoché
 registers. `⌥⌘C` and `⇧⌘G` are Finder's own; the footer lists them so you can
@@ -110,7 +106,7 @@ Back up by copying the folder out, restore by copying the files back in —
 ## Test hooks
 
 ```sh
-build/Apoché.app/Contents/MacOS/Apoche --version        # Apoché 0.201.0-rc2 (6)
+build/Apoché.app/Contents/MacOS/Apoche --version        # Apoché 0.201.0-rc3 (6)
 build/Apoché.app/Contents/MacOS/Apoche --selftest       # bundle, signature, data, HUD,
                                                         # hotkey, onboarding/permissions, data, versions
 build/Apoché.app/Contents/MacOS/Apoche --list           # running Archicad instances
@@ -122,9 +118,9 @@ build/Apoché.app/Contents/MacOS/Apoche --quit
 ```
 
 `--query <text>` and `--press <tokens>` are QA hooks for scripted layout and
-key-policy checks (`a b p c s esc return up down`, `opt-b`) on machines where
-synthetic OS keyboard events are not permitted. They drive the same models and
-key handler the app uses.
+key-policy checks (`cmd-a cmd-b cmd-n esc return up down`, `opt-b`) on machines
+where synthetic OS keyboard events are not permitted. They drive the same models
+and key handler the app uses.
 
 `--reset-onboarding` clears `apoche.onboarded` so the next launch shows the
 first-run window again (QA only; combine with `--selftest` to check the pending
@@ -143,10 +139,11 @@ Archicad; the usual `--show <mode>` keeps the app running with the HUD open.
 - **Path History** — filter, copy, open, add bookmark, delete, clear.
 - **Copy History** — filter, colour/NCS/RAL swatches, copy, delete, clear.
 
-`S` opens the inline bookmark editor with the face-appropriate prefill; saving
+`⌘S` opens the inline bookmark editor with the face-appropriate prefill; saving
 returns to the Bookmarks list with the new row selected and the search field
 focused. Escape steps back one level (editor → delete mode → filter → panel).
-`N` creates a file in Finder's folder from any face: it asks for Markdown, plain text, rich text or CSV first.
+`⌘N` creates a file in Finder's folder from any face: it asks for Markdown,
+plain text, rich text or CSV first.
 
 ## Settings
 
@@ -166,7 +163,7 @@ focused. Escape steps back one level (editor → delete mode → filter → pane
 Permission rows are one line each: name, status and the button that fixes it —
 no explanatory paragraphs.
 - **Permissions** — the same live rows as onboarding.
-- **About** — app icon, `Apoché 0.201.0-rc2 (6)`, bundle id and
+- **About** — app icon, `Apoché 0.201.0-rc3 (6)`, bundle id and
   **Reveal Data Folder (for Export/Import)**.
 
 ## Layout

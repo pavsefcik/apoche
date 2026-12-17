@@ -16,8 +16,6 @@ final class HUDController: NSObject {
     private var memoryTimer: Timer?
     private var previousApp: NSRunningApplication?
     private var keyMonitor: Any?
-    private var flagsMonitor: Any?
-    private var commandRevealTimer: Timer?
     private var globalMouseMonitor: Any?
     private var activationObserver: NSObjectProtocol?
     private var spotlightTimer: Timer?
@@ -107,13 +105,12 @@ final class HUDController: NSObject {
         panel.contentView?.layoutSubtreeIfNeeded()
         isVisible = true
         SearchKeyTap.shared.suspended = true
-        model.setCommandHeld(false)
         panel.makeKeyAndOrderFront(nil)
         NSApp.activate()
-        // Command mode: the list has the keys until space (or ⌘F) arms the
-        // search field. The content view — not `nil` — so the panel keeps a
-        // responder chain and stays key.
+        // The search field owns the keyboard from the moment the HUD opens:
+        // typing filters straight away, and every command uses ⌘.
         panel.makeFirstResponder(panel.contentView)
+        model.requestFocus()
         startMemoryTimer()
         installKeyMonitor()
         installDismissObservers()
@@ -126,7 +123,6 @@ final class HUDController: NSObject {
         guard isVisible else { return }
         isVisible = false
         model.cancelNewFilePicker()
-        model.setCommandHeld(false)
         memoryTimer?.invalidate()
         memoryTimer = nil
         stopSpotlightWatch()
@@ -183,15 +179,15 @@ final class HUDController: NSObject {
         model.applySearchQuery(text)
     }
 
-    /// `--press`/self-test helper: wipe the visible filter and leave search
-    /// mode, the way `esc` would from an empty field.
+    /// `--press`/self-test helper: wipe the visible filter and keep the search
+    /// field focused.
     func resetSearchForTests() {
         model.applySearchQuery("")
-        disarmSearch()
     }
 
-    /// Self-test hook: is the filter armed, and what has it collected?
-    func searchState() -> (armed: Bool, text: String) {
+    /// Self-test hook: does the search field own the keyboard, and what has it
+    /// collected?
+    func searchState() -> (focused: Bool, text: String) {
         (isSearching, model.searchText)
     }
 
@@ -199,8 +195,9 @@ final class HUDController: NSObject {
     /// uses, so scripts can exercise faces and commands on a machine where
     /// synthetic OS keyboard events are not permitted.
     ///
-    /// Tokens are modifier-prefixed key names: `cmd-2`, `cmd-shift-g`,
-    /// `cmd-ctrl-m`, `cmd-opt-c`, `esc`, `up`, `down`, `return`, `menu`.
+    /// Tokens are modifier-prefixed key names: `cmd-a`, `cmd-n`,
+    /// `cmd-shift-g`, `cmd-ctrl-m`, `cmd-opt-c`, `esc`, `up`, `down`,
+    /// `return`, `menu`.
     func performTestKeys(_ tokens: [String]) {
         for (index, token) in tokens.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4 * Double(index + 1)) { [weak self] in
@@ -256,7 +253,7 @@ final class HUDController: NSObject {
         ) else { return }
 
         if !handleKeyDown(event) {
-            // The inline form (or the armed search field) owns this key: hand it
+            // The inline form (or the focused search field) owns this key: hand it
             // to the window directly, which routes it to the first responder the
             // way a real key press would. Posting it to the event queue is not
             // enough — a plain `RunLoop.run` in a scripted run never dequeues it.
@@ -401,74 +398,14 @@ final class HUDController: NSObject {
             guard let self else { return event }
             return self.handleKeyDown(event) ? nil : event
         }
-        flagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
-            self?.handleFlagsChanged(event)
-            return event
-        }
     }
 
     private func removeKeyMonitor() {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
-        if let flagsMonitor { NSEvent.removeMonitor(flagsMonitor) }
-        flagsMonitor = nil
-        cancelCommandReveal()
     }
 
-    /// ⌘ held in the panel reveals the command forms in the footer. Only at
-    /// rest: while the search field is typing, ⌘ belongs to the text field, and
-    /// an open picker or editor owns the keyboard itself.
-    ///
-    /// The launcher itself is ⌘⌥A, so opening the panel leaves ⌘ held for a
-    /// moment. Revealing the layer for that flicker reads as a glitch, so it
-    /// waits a beat: a quick tap never shows it, a deliberate hold does.
-    private static let commandRevealDelay: TimeInterval = 0.18
-
-    private func handleFlagsChanged(_ event: NSEvent) {
-        guard isVisible else { return }
-        let command = event.modifierFlags.contains(.command)
-        let showsCommands = command
-            && !isSearching
-            && !model.isPickingNewFile
-            && !model.isEditingBookmark
-        if showsCommands {
-            if !model.commandHeld { scheduleCommandReveal() }
-        } else {
-            cancelCommandReveal()
-            model.setCommandHeld(false)
-        }
-    }
-
-    private func scheduleCommandReveal() {
-        guard commandRevealTimer == nil else { return }
-        let timer = Timer(timeInterval: Self.commandRevealDelay, repeats: false) { [weak self] _ in
-            Task { @MainActor in self?.revealCommandLayer() }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        commandRevealTimer = timer
-    }
-
-    private func cancelCommandReveal() {
-        commandRevealTimer?.invalidate()
-        commandRevealTimer = nil
-    }
-
-    private func revealCommandLayer() {
-        commandRevealTimer = nil
-        // Re-read the physical key state rather than trusting the last event:
-        // a release can arrive in a window we no longer watch.
-        let stillHeld = CGEventSource.flagsState(.combinedSessionState).contains(.maskCommand)
-        let showsCommands = stillHeld
-            && isVisible
-            && !isSearching
-            && !model.isPickingNewFile
-            && !model.isEditingBookmark
-        model.setCommandHeld(showsCommands)
-    }
-
-    /// True while the search field owns the keyboard. The panel is a *list*
-    /// at rest and a search field only after space armed it, so a bare `a` can
-    /// safely mean "Apps" and still be an `a` once you are typing.
+    /// True while the search field owns the keyboard.
     private var isSearching: Bool {
         guard let panel else { return false }
         return panel.firstResponder is NSTextView || panel.firstResponder is NSTextField
@@ -476,16 +413,15 @@ final class HUDController: NSObject {
 
     /// Returns true when the key was consumed by the HUD.
     ///
-    /// Command mode (at rest): space arms the search field and types nothing,
-    /// `A B P C S M N` are commands, `R` reloads the window list, `⌘1…⌘4`,
-    /// `⇥` and `← →` switch face, `⌘,` opens Settings. Search mode: everything
-    /// types, except `↩`, the arrows and `esc`.
+    /// The search field is focused from the moment the panel opens, so bare
+    /// letters, digits and space type straight into the filter. Every command
+    /// carries ⌘: `⌘A ⌘B ⌘P ⌘C` switch faces, `⌘S` bookmarks, `⌘M` merges
+    /// Finders, `⌘N` creates a file, `⌘R` reloads the window list, `⌘1…⌘9`
+    /// pick a row, and `⌘,` opens Settings. `⇥` and `← →` (when the filter is
+    /// empty) still switch faces.
     ///
     /// A consumed key is returned as `true`; a key let through reaches the
-    /// responder chain, and an *unhandled* `keyDown` there is what AppKit
-    /// answers with a beep. That beep is why arming is silent and why letters
-    /// that are not commands are swallowed instead of armed: only space and
-    /// `⌘F` put the caret in the filter.
+    /// responder chain, where the search field types it or edits its text.
     private func handleKeyDown(_ event: NSEvent) -> Bool {
         guard isVisible, let panel, event.window === panel || event.windowNumber == panel.windowNumber else { return false }
 
@@ -517,38 +453,15 @@ final class HUDController: NSObject {
         // default button, arrows for the caret.
         if model.isEditingBookmark { return false }
 
-        // ⌘F is the standard way in, for anyone who does not know the leader.
-        if command, !option, !control, event.keyCode == 3 {
-            armSearch()
-            return true
-        }
-
-        // ⇥ / ⇧⇥ switch face. At rest ← → do the same; inside the field they
-        // still belong to the caret.
+        // ⇥ / ⇧⇥ switch face from either the field or the list. ← → do the same
+        // while the filter is empty; with text in the field they move the caret.
         if event.keyCode == 48, !command, !option {
             cycleMode(by: shift ? -1 : 1)
             return true
         }
-        if !isSearching, !command, !control, !option, event.keyCode == 123 || event.keyCode == 124 {
+        if !command, !control, !option, event.keyCode == 123 || event.keyCode == 124,
+           !model.hasSearchText {
             cycleMode(by: event.keyCode == 123 ? -1 : 1)
-            return true
-        }
-
-        if command, !option, !control, let mode = mode(forNumberEvent: event) {
-            model.selectMode(mode)
-            return true
-        }
-        // ⌘1…⌘4 stay ours even when the face they name is empty (⌘1 with no
-        // windows): swallow the combination rather than beeping at it.
-        if command, !option, !control, isNumberRowEvent(event) {
-            return true
-        }
-
-        // Space arms the field and is not typed: the leader is a key command,
-        // not the first character of the filter (matching trims a space away
-        // anyway, so typing it only ever showed up as a stray gap).
-        if !isSearching, event.keyCode == 49, !command, !control, !option {
-            armSearch()
             return true
         }
 
@@ -558,55 +471,36 @@ final class HUDController: NSObject {
         if command, !control, event.keyCode == 8, option, !shift { return true }   // ⌥⌘C
         if command, !control, event.keyCode == 5, shift, !option { return true }   // ⇧⌘G
 
-        // Backspace: at rest it does nothing, in an empty field it leaves search
-        // mode, with text the field edits itself. Never a second press to
-        // disarm, never a beep for the key AppKit has nothing to delete for.
-        // Handled before the letter table: backspace's own character is a
-        // control character, so it would otherwise fall through as "not
-        // printable" and be left to the responder chain — which beeps.
-        if event.keyCode == 51, !command, !control, !option {
-            guard isSearching else { return true }
-            guard !model.hasSearchText else { return false }
-            disarmSearch()
-            return true
-        }
-
-        // The letter table only answers to letters and digits. Everything else
-        // that is not printable has to fall through to the keyCode switch
-        // below: arrows, Return, Home/End and the function keys all arrive with
-        // a single `charactersIgnoringModifiers` character as well, and
-        // returning early here is what left the arrows dead.
-        if !isSearching, !command, !control, !option {
+        if command, !option, !control {
             if let characters = event.charactersIgnoringModifiers?.lowercased(), characters.count == 1 {
                 switch characters {
-                case "a": selectMode(.apps); return true
-                case "b": selectMode(.bookmarks); return true
-                case "p": selectMode(.paths); return true
-                case "c": selectMode(.copies); return true
-                // `S` belongs to the two faces that hold a path worth saving.
-                // On Apps and Copy History the letter is just a letter.
+                case "a": model.selectMode(.apps); return true
+                case "b": model.selectMode(.bookmarks); return true
+                case "p": model.selectMode(.paths); return true
+                case "c": model.selectMode(.copies); return true
+                // `⌘S` belongs to the two faces that hold a path worth saving.
                 case "s" where model.canBookmarkSelection: model.saveBookmark(); return true
                 case "m": FinderActuator.perform(.mergeWindows); return true
-                // `N` asks for a format and creates the file in Finder's folder.
+                // `⌘N` asks for a format and creates the file in Finder's folder.
                 case "n": model.beginNewFilePicker(); return true
-                // `R` reloads the window list, and only that: the three list
+                // `⌘R` reloads the window list, and only that: the three list
                 // faces track their stores live, so a reload there could only
                 // throw the filter away.
                 case "r" where model.mode == .apps: reloadCurrentFace(); return true
-                case "1", "2", "3", "4", "5", "6", "7", "8", "9":
-                    model.selectAndCommit(Int(characters)! - 1)
-                    return true
-                default:
-                    // Only space and ⌘F arm the filter, so a letter that is not
-                    // a command does nothing at rest. Swallow it — leaving it to
-                    // the responder chain would only beep. Non-printable keys
-                    // (arrows, Return, Home/End) fall through to the keyCode
-                    // switch below.
-                    if let typed = event.characters, Self.isPrintable(typed) {
-                        return true
-                    }
+                default: break
                 }
             }
+            if let characters = event.charactersIgnoringModifiers,
+               let digit = Int(characters), (1...9).contains(digit) {
+                model.selectAndCommit(digit - 1)
+                return true
+            }
+        }
+
+        // Backspace: empty field consumes the key (no beep); with text the
+        // field edits itself.
+        if event.keyCode == 51, !command, !control, !option {
+            return !model.hasSearchText
         }
 
         switch event.keyCode {
@@ -674,48 +568,6 @@ final class HUDController: NSObject {
         return true
     }
 
-    /// Puts the caret in the active face's filter, which is also what turns a
-    /// bare letter from a command back into a character.
-    private func armSearch() {
-        guard model.canSearch else { return }
-        cancelCommandReveal()
-        model.setCommandHeld(false)
-        model.requestFocus()
-    }
-
-    /// Leaves search mode in one press: the field gives the keyboard back and
-    /// the panel is a list again.
-    private func disarmSearch() {
-        model.endSearchMode()
-        cancelCommandReveal()
-        model.setCommandHeld(false)
-        if let contentView = panel?.contentView {
-            panel?.makeFirstResponder(contentView)
-        }
-    }
-
-    /// Printable text, not a function key or a control character: those would
-    /// turn into a stray glyph in the filter.
-    private static func isPrintable(_ text: String) -> Bool {
-        guard let scalar = text.unicodeScalars.first else { return false }
-        if CharacterSet.controlCharacters.contains(scalar) { return false }
-        // U+F700–U+F8FF is AppKit's own function-key range.
-        return !(0xF700...0xF8FF).contains(scalar.value)
-    }
-
-    /// ⌘1–⌘4 on the number row, mapped to the face at that position.
-    private func isNumberRowEvent(_ event: NSEvent) -> Bool {
-        guard let characters = event.charactersIgnoringModifiers,
-              let digit = Int(characters) else { return false }
-        return (1...4).contains(digit)
-    }
-
-    private func mode(forNumberEvent event: NSEvent) -> HUDModel.Mode? {
-        guard let characters = event.charactersIgnoringModifiers,
-              let digit = Int(characters), (1...4).contains(digit) else { return nil }
-        return HUDModel.Mode.allCases.first { $0.number == digit }
-    }
-
     private func cycleMode(by delta: Int) {
         let modes = HUDModel.Mode.allCases
         guard let current = modes.firstIndex(of: model.mode) else { return }
@@ -724,7 +576,7 @@ final class HUDController: NSObject {
     }
 
     /// Escape steps one level up, never two: form → delete mode → search text
-    /// → search mode → panel.
+    /// → panel.
     private func stepBack() {
         if model.isEditingBookmark {
             model.bookmarks.dismissEditor()
@@ -737,13 +589,6 @@ final class HUDController: NSObject {
         }
         if model.hasSearchText {
             model.clearSearch()
-            return
-        }
-        if isSearching {
-            // Back to command mode. `disarmSearch` tells the SwiftUI field to
-            // resign too, so it cannot grab the keyboard back on the next
-            // layout pass — that is what used to need a second backspace.
-            disarmSearch()
             return
         }
         hide(restoringFocus: true)

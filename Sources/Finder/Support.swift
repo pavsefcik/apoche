@@ -136,7 +136,7 @@ struct SearchField: View {
     }
 }
 
-/// `[S] Add from Finder` / `[S] Bookmark` — the action-bar button of the two
+/// `[⌘S] Add from Finder` / `[⌘S] Bookmark` — the action-bar button of the two
 /// faces where `S` acts.
 ///
 /// Same key cap in the same place, different words: the key does not mean the
@@ -180,7 +180,7 @@ struct HUDKeyHint: View {
     }
 }
 
-/// `[S] Add from Finder` / `[S] Bookmark` / `[R] Reload` — an action-bar button
+/// `[⌘S] Add from Finder` / `[⌘S] Bookmark` / `[⌘R] Reload` — an action-bar button
 /// with its key. Same key cap in the same place, different words per face.
 struct KeyedActionLabel: View {
     let key: String
@@ -190,7 +190,7 @@ struct KeyedActionLabel: View {
         HStack(spacing: 5) {
             Text(key)
                 .font(.system(size: 9.5, weight: .semibold, design: .rounded))
-                .frame(width: 14, height: 14)
+                .frame(width: 22, height: 14)
                 .background(
                     RoundedRectangle(cornerRadius: 3.5, style: .continuous)
                         .fill(Color.primary.opacity(0.10))
@@ -205,7 +205,7 @@ struct BookmarkActionLabel: View {
     let title: String
 
     var body: some View {
-        KeyedActionLabel(key: "S", title: title)
+        KeyedActionLabel(key: "\u{2318}S", title: title)
     }
 }
 

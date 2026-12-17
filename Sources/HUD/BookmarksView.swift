@@ -7,7 +7,6 @@ import SwiftUI
 struct BookmarksView: View {
     @ObservedObject var model: BookmarksPanelModel
     let focusGeneration: Int
-    let blurGeneration: Int
     let bodyHeight: CGFloat
 
     @FocusState private var searchFocused: Bool
@@ -26,18 +25,18 @@ struct BookmarksView: View {
             actionBar
                 .frame(height: HUDModel.actionBarHeight)
         }
-        .onChange(of: focusGeneration) { _, _ in
+        .onAppear {
             focusSearchField()
         }
-        .onChange(of: blurGeneration) { _, _ in
-            blurSearchField()
+        .onChange(of: focusGeneration) { _, _ in
+            focusSearchField()
         }
     }
 
     private var header: some View {
         HStack(spacing: 10) {
             SearchField(
-                placeholder: L("Press space to filter bookmarks"),
+                placeholder: L("Filter bookmarks"),
                 text: $model.query,
                 focus: $searchFocused,
                 onSubmit: { model.commit() }
@@ -251,7 +250,7 @@ struct BookmarksView: View {
                 } label: {
                     BookmarkActionLabel(title: L("Add from Finder"))
                 }
-                .help(L("Add a bookmark for what Finder has selected (S)"))
+                .help(L("Add a bookmark for what Finder has selected (\u{2318}S)"))
                 .buttonStyle(PanelButtonStyle())
 
                 Button(L("Edit")) {
@@ -319,21 +318,13 @@ struct BookmarksView: View {
     private func focusSearchField() {
         // The panel becomes key only after it is on screen; focusing before
         // that leaves the field unfocused and the first keystroke lost. The
-        // task is kept so leaving search mode can cancel a pending focus.
+        // task is kept so a newer focus request can cancel the pending one.
         focusTask?.cancel()
         let task = DispatchWorkItem { searchFocused = true }
         focusTask = task
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: task)
     }
 
-    /// Leaving search mode must also clear SwiftUI's own focus state: telling
-    /// AppKit off the record let the field take the keyboard back, which made
-    /// disarming cost a second backspace.
-    private func blurSearchField() {
-        focusTask?.cancel()
-        focusTask = nil
-        searchFocused = false
-    }
 }
 
 /// Native pop-up button: one click opens the list, the width never changes with

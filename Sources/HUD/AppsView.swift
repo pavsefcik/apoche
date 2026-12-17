@@ -7,7 +7,6 @@ import SwiftUI
 struct AppsView: View {
     @ObservedObject var model: AppsPanelModel
     let focusGeneration: Int
-    let blurGeneration: Int
     let bodyHeight: CGFloat
 
     @FocusState private var searchFocused: Bool
@@ -23,18 +22,18 @@ struct AppsView: View {
             actionBar
                 .frame(height: HUDModel.actionBarHeight)
         }
-        .onChange(of: focusGeneration) { _, _ in
+        .onAppear {
             focusSearchField()
         }
-        .onChange(of: blurGeneration) { _, _ in
-            blurSearchField()
+        .onChange(of: focusGeneration) { _, _ in
+            focusSearchField()
         }
     }
 
     private var header: some View {
         HStack(spacing: 12) {
             SearchField(
-                placeholder: L("Press space to filter apps and windows"),
+                placeholder: L("Filter apps and windows"),
                 text: $model.query,
                 focus: $searchFocused,
                 onSubmit: { model.commit() }
@@ -168,7 +167,7 @@ struct AppsView: View {
                 .font(.headline)
 
             if !model.isFiltering {
-                Text(L("Open an app, or press R to reload the list."))
+                Text(L("Open an app, or press ⌘R to reload the list."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -185,10 +184,10 @@ struct AppsView: View {
             Button {
                 model.reload()
             } label: {
-                HUDKeyHint(key: "R", label: L("Reload"))
+                HUDKeyHint(key: "R", label: L("Reload"), modifiers: "\u{2318}")
             }
             .buttonStyle(.plain)
-            .help(L("Re-read the open windows (R)"))
+            .help(L("Re-read the open windows (\u{2318}R)"))
         }
         .padding(.horizontal, 14)
         .frame(maxHeight: .infinity)
@@ -206,9 +205,4 @@ struct AppsView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: task)
     }
 
-    private func blurSearchField() {
-        focusTask?.cancel()
-        focusTask = nil
-        searchFocused = false
-    }
 }

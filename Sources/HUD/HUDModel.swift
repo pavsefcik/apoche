@@ -18,8 +18,8 @@ final class HUDModel: ObservableObject {
             }
         }
 
-        /// The bare-letter command. Safe because the panel is a list at rest and
-        /// the search field only takes the keyboard after space.
+        /// The command letter, always paired with ⌘ so bare keys keep typing
+        /// into the focused search field.
         var letter: String {
             switch self {
             case .apps: return "A"
@@ -29,7 +29,8 @@ final class HUDModel: ObservableObject {
             }
         }
 
-        /// 1-based position, so the face also answers to ⌘1…⌘4 like a Settings tab.
+        /// 1-based position. ⌘1…⌘9 belong to direct row selection, so the faces
+        /// answer to ⌘A/⌘B/⌘P/⌘C, ⇥ and the arrows instead.
         var number: Int {
             switch self {
             case .apps: return 1
@@ -59,16 +60,6 @@ final class HUDModel: ObservableObject {
     /// until a format was chosen. `newFileSelection` is the arrow-key row.
     @Published private(set) var isPickingNewFile = false
     @Published private(set) var newFileSelection = 0
-
-    /// Bumped when search mode ends. The face's field resigns on this, because
-    /// `makeFirstResponder(contentView)` alone left SwiftUI's focus state true
-    /// and the field took the keyboard back — which is why disarming used to
-    /// need two backspaces.
-    @Published private(set) var blurGeneration = 0
-
-    /// True while ⌘ is held in the panel: the footer swaps the bare-letter
-    /// hints for their command forms (`A` → `⌘1`, `space` → `⌘F`).
-    @Published private(set) var commandHeld = false
 
     let demoRows: Int?
 
@@ -121,7 +112,7 @@ final class HUDModel: ObservableObject {
 
     /// Where the divider sits, measured from the action bar's top edge. Stated
     /// explicitly because hanging the hairline off the bar's contents made it
-    /// ride on the tallest control: Apps — one short `R Reload` key hint instead
+    /// ride on the tallest control: Apps — one short `⌘R Reload` key hint instead
     /// of a row of 26 pt buttons — drew it 4.5 pt lower than the other faces.
     /// 2 put every face on the same line; -1 moves that line one point into the
     /// last row, where the boundary between list and bar actually is.
@@ -145,22 +136,15 @@ final class HUDModel: ObservableObject {
             UserDefaults.standard.set(newMode.rawValue, forKey: Self.modeDefaultsKey)
         }
         reload()
-        // The controller puts the panel back into command mode; focusing the
-        // search field here would re-arm typing on every face switch.
+        requestFocus()
         modeHandler?(newMode)
     }
 
     // MARK: New file picker
 
-    func setCommandHeld(_ held: Bool) {
-        guard commandHeld != held else { return }
-        commandHeld = held
-    }
-
     func beginNewFilePicker() {
         newFileSelection = 0
         isPickingNewFile = true
-        commandHeld = false
     }
 
     func cancelNewFilePicker() {
@@ -269,7 +253,7 @@ final class HUDModel: ObservableObject {
         }
     }
 
-    /// 1–9 in command mode: pick that row and open it, as ArchiHUD did.
+    /// ⌘1…⌘9: pick that row and open it, as ArchiHUD did.
     func selectAndCommit(_ index: Int) {
         switch mode {
         case .apps:
@@ -349,11 +333,6 @@ final class HUDModel: ObservableObject {
 
     func requestFocus() {
         focusGeneration += 1
-    }
-
-    /// Leaves search mode; the filter text stays (esc is what clears it).
-    func endSearchMode() {
-        blurGeneration += 1
     }
 
     // MARK: Editor / S

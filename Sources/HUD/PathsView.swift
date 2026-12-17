@@ -6,7 +6,6 @@ import SwiftUI
 struct PathsView: View {
     @ObservedObject var model: PathsPanelModel
     let focusGeneration: Int
-    let blurGeneration: Int
     let bodyHeight: CGFloat
 
     @FocusState private var searchFocused: Bool
@@ -34,11 +33,11 @@ struct PathsView: View {
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
-        .onChange(of: focusGeneration) { _, _ in
+        .onAppear {
             focusSearchField()
         }
-        .onChange(of: blurGeneration) { _, _ in
-            blurSearchField()
+        .onChange(of: focusGeneration) { _, _ in
+            focusSearchField()
         }
         .onChange(of: model.copiedGeneration) { _, _ in
             showCopiedConfirmation()
@@ -48,7 +47,7 @@ struct PathsView: View {
     private var header: some View {
         HStack(spacing: 12) {
             SearchField(
-                placeholder: L("Press space to filter path history"),
+                placeholder: L("Filter path history"),
                 text: $model.query,
                 focus: $searchFocused,
                 onSubmit: { model.commit() }
@@ -204,7 +203,7 @@ struct PathsView: View {
             } label: {
                 BookmarkActionLabel(title: L("Bookmark"))
             }
-            .help(L("Add a bookmark for the selected path (S)"))
+            .help(L("Add a bookmark for the selected path (\u{2318}S)"))
             .disabled(model.selected == nil)
             .buttonStyle(PanelButtonStyle())
 
@@ -251,26 +250,19 @@ struct PathsView: View {
         lastClickID = entry.id
         lastClickAt = now
         model.select(entry)
+        focusSearchField()
     }
 
     private func focusSearchField() {
         // The panel becomes key only after it is on screen; focusing before
         // that leaves the field unfocused and the first keystroke lost. The
-        // task is kept so leaving search mode can cancel a pending focus.
+        // task is kept so a newer focus request can cancel the pending one.
         focusTask?.cancel()
         let task = DispatchWorkItem { searchFocused = true }
         focusTask = task
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: task)
     }
 
-    /// Leaving search mode must also clear SwiftUI's own focus state: telling
-    /// AppKit off the record let the field take the keyboard back, which made
-    /// disarming cost a second backspace.
-    private func blurSearchField() {
-        focusTask?.cancel()
-        focusTask = nil
-        searchFocused = false
-    }
 
     private func showCopiedConfirmation() {
         copyToastTask?.cancel()
