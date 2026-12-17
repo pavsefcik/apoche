@@ -207,22 +207,19 @@ struct PathsView: View {
             .disabled(model.selected == nil)
             .buttonStyle(PanelButtonStyle())
 
-            Button(L("Copy")) {
+            Button {
                 model.copySelected()
+            } label: {
+                KeyedActionLabel(key: "\u{2318}C", title: L("Copy"))
             }
             .disabled(model.selected == nil)
             .buttonStyle(PanelButtonStyle())
+            .help(L("Copy the selected path (\u{2318}C)"))
 
             Button(L("Clear All")) {
                 model.clearAll()
             }
             .disabled(model.entries.isEmpty)
-            .buttonStyle(PanelButtonStyle())
-
-            Button(L("Open")) {
-                model.commit()
-            }
-            .disabled(model.selected == nil)
             .buttonStyle(PanelButtonStyle())
 
             Spacer(minLength: 0)

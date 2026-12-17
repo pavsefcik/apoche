@@ -40,7 +40,7 @@ once more, because the app is signed by a new identity.
 | --- | --- |
 | `⌘⌥A` | open / close the HUD (global) |
 | typing | filters the current face straight away — the search field is focused on open, so bare letters, digits and space are always text |
-| `⌘A` `⌘B` `⌘P` `⌘C` | Apps · Bookmarks · Path History · Copy History |
+| `⌘A` `⌘B` `⌘P` `⌘C` | Apps · Bookmarks · Path History · Copy History (`⌘C` copies the selected row on the two history faces) |
 | `⇥` / `⇧⇥`, `←` `→` | the same faces; `← →` move the caret while the filter has text |
 | `↑` `↓` | move selection (the `Move` cap in the footer) |
 | `↩` | open / switch / commit |

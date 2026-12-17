@@ -415,7 +415,8 @@ final class HUDController: NSObject {
     ///
     /// The search field is focused from the moment the panel opens, so bare
     /// letters, digits and space type straight into the filter. Every command
-    /// carries ⌘: `⌘A ⌘B ⌘P ⌘C` switch faces, `⌘S` bookmarks, `⌘M` merges
+    /// carries ⌘: `⌘A ⌘B ⌘P` switch faces, `⌘C` copies on the history faces
+    /// (and opens Copy History elsewhere), `⌘S` bookmarks, `⌘M` merges
     /// Finders, `⌘N` creates a file, `⌘R` reloads the window list, `⌘1…⌘9`
     /// pick a row, and `⌘,` opens Settings. `⇥` and `← →` (when the filter is
     /// empty) still switch faces.
@@ -477,7 +478,15 @@ final class HUDController: NSObject {
                 case "a": model.selectMode(.apps); return true
                 case "b": model.selectMode(.bookmarks); return true
                 case "p": model.selectMode(.paths); return true
-                case "c": model.selectMode(.copies); return true
+                case "c":
+                    // On the two history faces ⌘C is the Copy action; from the
+                    // other faces it still jumps to Copy History.
+                    if model.mode == .paths || model.mode == .copies {
+                        model.copySelection()
+                    } else {
+                        model.selectMode(.copies)
+                    }
+                    return true
                 // `⌘S` belongs to the two faces that hold a path worth saving.
                 case "s" where model.canBookmarkSelection: model.saveBookmark(); return true
                 case "m": FinderActuator.perform(.mergeWindows); return true

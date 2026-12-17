@@ -268,13 +268,6 @@ struct BookmarksView: View {
                 .help(L("Delete"))
                 .buttonStyle(PanelButtonStyle())
 
-                Button(L("Open")) {
-                    model.commit()
-                }
-                .disabled(model.selectedResult == nil)
-                .help(L("Open"))
-                .buttonStyle(PanelButtonStyle())
-
                 Spacer(minLength: 0)
             }
         }

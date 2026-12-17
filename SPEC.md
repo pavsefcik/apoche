@@ -163,7 +163,7 @@ consumed so it cannot beep, and `esc` steps back one level at a time.
 | --- | --- |
 | `⌘⌥A` (global) | open HUD / close if open |
 | typing | filters the current face immediately (bare letters, digits and space are text) |
-| `⌘A` `⌘B` `⌘P` `⌘C` | faces: Apps, Bookmarks, Path History, Copy History |
+| `⌘A` `⌘B` `⌘P` `⌘C` | faces: Apps, Bookmarks, Path History, Copy History (`⌘C` copies the selected row on the two history faces instead of switching away) |
 | `⌘S` | save bookmark — only on the Bookmarks and Path History faces (§5) |
 | `⌘M` | merge Finders |
 | `⌘1…⌘9` | pick row n and open it |
@@ -229,7 +229,7 @@ mixes every app, the icon is the fastest reading, and it never swaps away on hov
    multi-select, open. Port `QuickPanelModel` + `BookmarkStore` + `BookmarkEditorView` +
    `BookmarkRanker` unchanged, minus popover plumbing.
 2. **Path History** — `HistoryStore` + `HistoryPanelModel` + `HistoryPanelView`.
-   Filter, Copy, Open, `[⌘S] Bookmark`, Delete, Clear All.
+   Filter, `[⌘C] Copy`, `[⌘S] Bookmark`, Delete, Clear All; `↩` or double-click opens.
 3. **Copy History** — `CopyHistoryStore` + `CopyHistoryPanelModel` + `CopyHistoryPanelView`.
    Colour/NCS/RAL swatches, tooltips, right-click actions.
 4. **Apps** — see §7: every open window, Archicad pinned on top.

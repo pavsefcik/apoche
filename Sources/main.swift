@@ -337,11 +337,12 @@ func runSelfTest() -> Bool {
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
     }
 
-    // The faces answer to ⌘A/⌘B/⌘P/⌘C; bare letters just type.
+    // The faces answer to ⌘A/⌘B/⌘P/⌘C; bare letters just type. ⌘C opens Copy
+    // History from outside the history faces; on the history faces it copies.
     hud.show(mode: .paths)
     RunLoop.main.run(until: Date().addingTimeInterval(1.0))
     for (token, expected) in [("cmd-a", HUDModel.Mode.apps), ("cmd-b", .bookmarks),
-                              ("cmd-p", .paths), ("cmd-c", .copies)] {
+                              ("cmd-c", .copies), ("cmd-p", .paths)] {
         hud.performTestKeys([token])
         RunLoop.main.run(until: Date().addingTimeInterval(0.8))
         check("command \(token) selects \(expected.rawValue)",

@@ -137,11 +137,14 @@ struct CopiesView: View {
 
     private var actionBar: some View {
         HStack(spacing: 12) {
-            Button(L("Copy")) {
+            Button {
                 model.copySelected()
+            } label: {
+                KeyedActionLabel(key: "\u{2318}C", title: L("Copy"))
             }
             .disabled(model.selected == nil)
             .buttonStyle(PanelButtonStyle())
+            .help(L("Copy the selected item (\u{2318}C)"))
 
             Button(L("Clear All")) {
                 model.clearAll()
