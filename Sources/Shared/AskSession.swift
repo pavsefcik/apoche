@@ -13,10 +13,14 @@ import Foundation
 /// is retried once after `retryDelay` before the caller is told it failed.
 @MainActor
 final class AskSession {
+    /// Produces the ranked entry ids for a prompt. Runs on the main actor but
+    /// awaits the ranker, so the model work stays off the main thread.
+    typealias Work = @MainActor (String) async throws -> [String]
+
     /// Called with the prompt that was ranked and the ranked entry ids, in
     /// relevance order. A prompt that was superseded or cancelled never fires.
     var onResult: ((String, [String]) -> Void)?
-    /// Called when a request failed twice in a row (or with no candidates).
+    /// Called when a request failed twice in a row.
     var onFailure: ((String, Error) -> Void)?
     /// Called when the ranking state flips, so the field can show "Ranking…".
     var onRankingChange: ((Bool) -> Void)?
@@ -25,8 +29,7 @@ final class AskSession {
 
     private struct Request {
         let prompt: String
-        let ids: [String]
-        let texts: [String]
+        let work: Work
         var attempt: Int
     }
 
@@ -44,29 +47,29 @@ final class AskSession {
     /// Submits the latest prompt. While a request is running this replaces the
     /// pending slot; the running request's result is still delivered unless the
     /// session was cancelled or a newer prompt has already launched.
-    func submit(prompt: String, ids: [String], texts: [String], immediate: Bool = false) {
+    func submit(prompt: String, immediate: Bool = false, work: @escaping Work) {
         debounceWork?.cancel()
         debounceWork = nil
         retryWork?.cancel()
         retryWork = nil
 
-        guard !prompt.isEmpty, !ids.isEmpty, ids.count == texts.count else {
+        guard !prompt.isEmpty else {
             cancel()
             return
         }
 
-        let request = Request(prompt: prompt, ids: ids, texts: texts, attempt: 0)
+        let request = Request(prompt: prompt, work: work, attempt: 0)
         if immediate {
             pending = request
             pump()
         } else {
-            let work = DispatchWorkItem { [weak self] in
+            let item = DispatchWorkItem { [weak self] in
                 guard let self else { return }
                 self.pending = request
                 self.pump()
             }
-            debounceWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + Self.debounceDelay, execute: work)
+            debounceWork = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.debounceDelay, execute: item)
         }
     }
 
@@ -92,13 +95,7 @@ final class AskSession {
 
         Task { [weak self] in
             do {
-                let indices = try await SemanticRanker.shared.rank(
-                    prompt: request.prompt,
-                    candidates: request.texts
-                )
-                let ranked = indices.compactMap { index in
-                    request.ids.indices.contains(index) ? request.ids[index] : nil
-                }
+                let ids = try await request.work(request.prompt)
                 guard let self else { return }
                 self.inFlight = false
                 guard self.generation == gen else {
@@ -106,7 +103,7 @@ final class AskSession {
                     return
                 }
                 self.setRanking(false)
-                self.onResult?(request.prompt, ranked)
+                self.onResult?(request.prompt, ids)
                 self.finish()
             } catch {
                 guard let self else { return }
@@ -122,18 +119,18 @@ final class AskSession {
                     self.finish()
                     return
                 }
-                AppDelegate.log("ask retry after: \(error.localizedDescription)")
                 // One retry handles transient failures (model busy from another
                 // face, interrupted generation) without bothering the user.
+                AppDelegate.log("ask retry after: \(error.localizedDescription)")
                 var retry = request
                 retry.attempt = 1
-                let work = DispatchWorkItem { [weak self] in
+                let item = DispatchWorkItem { [weak self] in
                     guard let self, self.generation == gen else { return }
                     self.pending = retry
                     self.pump()
                 }
-                retryWork = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + Self.retryDelay, execute: work)
+                retryWork = item
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.retryDelay, execute: item)
             }
         }
     }

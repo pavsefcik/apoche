@@ -162,15 +162,6 @@ final class PathsPanelModel: ObservableObject {
         refresh()
     }
 
-    /// The model is sent pinned entries first, then the newest unpinned ones.
-    private func askCandidates() -> [(id: String, text: String)] {
-        let entries = store.entries
-        let ordered = entries.filter(\.pinned) + entries.filter { !$0.pinned }
-        return ordered.prefix(Self.maxAskCandidates).map { entry in
-            (entry.id, String(entry.path.prefix(Self.askCandidateLength)))
-        }
-    }
-
     private func runAsk(immediate: Bool) {
         pendingFilter?.cancel()
         pendingFilter = nil
@@ -189,22 +180,59 @@ final class PathsPanelModel: ObservableObject {
             return
         }
 
-        let candidates = askCandidates()
-        guard !candidates.isEmpty else {
-            ask.cancel()
-            askStatus = nil
-            entries = []
-            settleSelection()
-            return
+        askStatus = nil
+        ask.submit(prompt: trimmed, immediate: immediate) { [weak self] prompt in
+            guard let self else { return [] }
+            return try await self.rankIDs(for: prompt)
+        }
+    }
+
+    /// Same two-layer recall as Copy History: literal matches over the full
+    /// path (and model-expanded English keywords when the prompt matched
+    /// nothing) are always candidates and always merged into the result; the
+    /// model ranks them, with pinned and recent paths filling the context.
+    private func rankIDs(for prompt: String) async throws -> [String] {
+        let entries = store.entries
+        guard !entries.isEmpty else { return [] }
+
+        let tokens = AskQuery.tokens(prompt)
+        var matched = entries.filter { AskQuery.matches($0.path, tokens: tokens) }
+
+        var keywords: [String] = []
+        if matched.isEmpty {
+            keywords = try await SemanticRanker.shared.expand(prompt: prompt)
+            if !keywords.isEmpty {
+                matched = entries.filter { AskQuery.matches($0.path, tokens: keywords) }
+            }
         }
 
-        askStatus = nil
-        ask.submit(
-            prompt: trimmed,
-            ids: candidates.map(\.id),
-            texts: candidates.map(\.text),
-            immediate: immediate
+        let pinned = entries.filter(\.pinned)
+        let rest = entries.filter { !$0.pinned }
+        var seen = Set<String>()
+        var ordered: [HistoryEntry] = []
+        for entry in matched + pinned + rest where seen.insert(entry.id).inserted {
+            ordered.append(entry)
+            if ordered.count >= Self.maxAskCandidates { break }
+        }
+
+        let highlight = keywords + tokens
+        let candidates = ordered.map { entry in
+            (entry.id, AskQuery.snippet(of: entry.path, limit: Self.askCandidateLength, keywords: highlight))
+        }
+        guard !candidates.isEmpty else { return [] }
+
+        let indices = try await SemanticRanker.shared.rank(
+            prompt: prompt,
+            candidates: candidates.map(\.1),
+            keywords: keywords
         )
+        var result = indices.compactMap { index in
+            candidates.indices.contains(index) ? candidates[index].0 : nil
+        }
+        for entry in matched where !result.contains(entry.id) {
+            result.append(entry.id)
+        }
+        return result
     }
 
     private func applyRanked(prompt: String, ids: [String]) {

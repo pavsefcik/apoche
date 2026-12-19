@@ -47,7 +47,7 @@ final class CopiesPanelModel: ObservableObject {
     /// The model is sent at most this many candidates, each clipped to
     /// `askCandidateLength`, so the request fits the model's context window.
     private static let maxAskCandidates = 40
-    private static let askCandidateLength = 180
+    private static let askCandidateLength = 220
 
     /// Background fold, a slice at a time — see `warmSearchText()`.
     private var warmIndex = 0
@@ -176,21 +176,6 @@ final class CopiesPanelModel: ObservableObject {
         refresh()
     }
 
-    /// The model is sent pinned entries first, then the newest unpinned ones,
-    /// each clipped to a few lines.
-    private func askCandidates() -> [(id: String, text: String)] {
-        let rows = store.rows
-        let ordered = rows.filter { $0.entry.pinned }
-            + rows.filter { !$0.entry.pinned }
-        return ordered.prefix(Self.maxAskCandidates).map { row in
-            let flattened = row.text
-                .prefix(Self.askCandidateLength)
-                .split(whereSeparator: \.isWhitespace)
-                .joined(separator: " ")
-            return (row.id, flattened.isEmpty ? String(row.text.prefix(Self.askCandidateLength)) : flattened)
-        }
-    }
-
     private func runAsk(immediate: Bool) {
         pendingFilter?.cancel()
         pendingFilter = nil
@@ -209,22 +194,70 @@ final class CopiesPanelModel: ObservableObject {
             return
         }
 
-        let candidates = askCandidates()
-        guard !candidates.isEmpty else {
-            ask.cancel()
-            askStatus = nil
-            entries = []
-            settleSelection()
-            return
+        askStatus = nil
+        ask.submit(prompt: trimmed, immediate: immediate) { [weak self] prompt in
+            guard let self else { return [] }
+            return try await self.rankIDs(for: prompt)
+        }
+    }
+
+    /// Builds the candidate list and asks the model to rank it.
+    ///
+    /// Recall is deterministic and independent of the model:
+    /// - literal matches for the prompt's words (over the full text, any age)
+    ///   are always candidates and are always merged into the result;
+    /// - when there are no literal matches at all (query in another language),
+    ///   the model first expands the query into English keywords, and those
+    ///   keywords are matched literally over the whole collection;
+    /// - pinned entries and the newest unpinned ones fill the rest of the
+    ///   context budget.
+    ///
+    /// Each candidate is a snippet with the matching window kept in it, so a
+    /// mention late in a long copy is not clipped away.
+    private func rankIDs(for prompt: String) async throws -> [String] {
+        let rows = store.rows
+        guard !rows.isEmpty else { return [] }
+
+        let tokens = AskQuery.tokens(prompt)
+        var matched = rows.filter { AskQuery.matchesBytes($0.searchBytes, tokens: tokens) }
+
+        var keywords: [String] = []
+        if matched.isEmpty {
+            keywords = try await SemanticRanker.shared.expand(prompt: prompt)
+            if !keywords.isEmpty {
+                matched = rows.filter { AskQuery.matchesBytes($0.searchBytes, tokens: keywords) }
+            }
         }
 
-        askStatus = nil
-        ask.submit(
-            prompt: trimmed,
-            ids: candidates.map(\.id),
-            texts: candidates.map(\.text),
-            immediate: immediate
+        let pinned = rows.filter { $0.entry.pinned }
+        let rest = rows.filter { !$0.entry.pinned }
+        var seen = Set<String>()
+        var ordered: [CopyRow] = []
+        for row in matched + pinned + rest where seen.insert(row.id).inserted {
+            ordered.append(row)
+            if ordered.count >= Self.maxAskCandidates { break }
+        }
+
+        let highlight = keywords + tokens
+        let candidates = ordered.map { row in
+            (row.id, AskQuery.snippet(of: row.askText, limit: Self.askCandidateLength, keywords: highlight))
+        }
+        guard !candidates.isEmpty else { return [] }
+
+        let indices = try await SemanticRanker.shared.rank(
+            prompt: prompt,
+            candidates: candidates.map(\.1),
+            keywords: keywords
         )
+        var result = indices.compactMap { index in
+            candidates.indices.contains(index) ? candidates[index].0 : nil
+        }
+        // A literal (or translated-keyword) match must never be hidden by the
+        // model: anything it did not return follows the ranked rows.
+        for row in matched where !result.contains(row.id) {
+            result.append(row.id)
+        }
+        return result
     }
 
     private func applyRanked(prompt: String, ids: [String]) {

@@ -302,6 +302,29 @@ func runSelfTest() -> Bool {
               "pinned defaults to false")
     }
 
+    // Ask-query helpers: stopword-free tokens, and a snippet that keeps a late
+    // mention in a long copy instead of clipping it off.
+    let askTokens = AskQuery.tokens("Vater und Sohn")
+    let longCopy = String(repeating: "x", count: 140) + " father " + String(repeating: "x", count: 200)
+    let lateSnippet = AskQuery.snippet(of: longCopy, limit: 200, keywords: ["father"])
+    let earlySnippet = AskQuery.snippet(of: longCopy, limit: 200, keywords: [])
+    check("ask query helpers",
+          askTokens == ["vater", "sohn"]
+            && AskQuery.tokens("the and for").count == 1
+            && lateSnippet.contains("father")
+            && earlySnippet.contains("father") == false,
+          "tokens \(askTokens.joined(separator: ",")) · late mention kept: \(lateSnippet.contains("father"))")
+
+    // Colours are searchable without the model: the derived terms cover the
+    // CSS name, the other notations and the nearest RAL swatch.
+    let redTerms = ColorLiteral.parse("#FF0000")?.searchTerms.lowercased() ?? ""
+    let ralTerms = ColorLiteral.parse("RAL 3000")?.searchTerms.lowercased() ?? ""
+    check("colour search terms",
+          redTerms.contains("red") && redTerms.contains("color")
+            && redTerms.contains("rgb(") && redTerms.contains("ral ")
+            && ralTerms.contains("ral 3000") && ralTerms.contains("flame red"),
+          "hex finds CSS name + nearest RAL · RAL keeps its name")
+
     // Foundation Models availability: printed, never treated as a failure —
     // the ask mode falls back to the byte filter when it is unavailable.
     switch SemanticRanker.availability {
@@ -438,6 +461,64 @@ if arguments.contains("--list") {
         print("\(instance.pid)\t\(instance.project)\t\(instance.memoryLabel)")
     }
     exit(0)
+}
+
+// QA hook for Ask AI: runs the same literal-match + expansion + ranking path as
+// Copy History against the real file and prints indices only (never entry text),
+// so "why didn't it find X" is answerable in one command.
+if let prompt = argumentValue("--ask-probe", in: arguments) {
+    Task { @MainActor in
+        let store = CopyHistoryStore()
+        store.load()
+        let rows = store.rows
+        let tokens = AskQuery.tokens(prompt)
+        func positions(of ids: [String]) -> [Int] {
+            ids.compactMap { id in rows.firstIndex { $0.id == id } }
+        }
+        do {
+            var matched = rows.filter { AskQuery.matchesBytes($0.searchBytes, tokens: tokens) }
+            var keywords: [String] = []
+            if matched.isEmpty {
+                keywords = try await SemanticRanker.shared.expand(prompt: prompt)
+                if !keywords.isEmpty {
+                    matched = rows.filter { AskQuery.matchesBytes($0.searchBytes, tokens: keywords) }
+                }
+            }
+            let pinned = rows.filter { $0.entry.pinned }
+            let rest = rows.filter { !$0.entry.pinned }
+            var seen = Set<String>()
+            var ordered: [CopyRow] = []
+            for row in matched + pinned + rest where seen.insert(row.id).inserted {
+                ordered.append(row)
+                if ordered.count >= 40 { break }
+            }
+            let highlight = keywords + tokens
+            let candidates = ordered.map { row in
+                (row.id, AskQuery.snippet(of: row.text, limit: 220, keywords: highlight))
+            }
+            let indices = try await SemanticRanker.shared.rank(
+                prompt: prompt,
+                candidates: candidates.map(\.1),
+                keywords: keywords
+            )
+            var ranked = indices.compactMap { index in
+                candidates.indices.contains(index) ? candidates[index].0 : nil
+            }
+            for row in matched where !ranked.contains(row.id) {
+                ranked.append(row.id)
+            }
+            print("prompt: \(prompt)")
+            print("tokens: \(tokens.joined(separator: " "))")
+            print("keywords: \(keywords.joined(separator: " "))")
+            print("entries: \(rows.count) · lexical matches: \(matched.count) \(positions(of: matched.map(\.id)))")
+            print("candidates: \(candidates.count) · model indices: \(indices.map { $0 + 1 })")
+            print("result positions: \(positions(of: ranked))")
+        } catch {
+            print("ask-probe failed: \(error.localizedDescription)")
+        }
+        exit(0)
+    }
+    RunLoop.main.run()
 }
 
 // QA hook for the first-launch window: clear `apoche.onboarded` so the next

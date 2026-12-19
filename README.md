@@ -147,6 +147,10 @@ Archicad; the usual `--show <mode>` keeps the app running with the HUD open.
   (multi-select delete), open.
 - **Path History** — filter or `⌘F` ask, copy, open, add bookmark, pin, delete, clear.
 - **Copy History** — filter or `⌘F` ask, colour/NCS/RAL swatches, copy, pin, delete, clear.
+  Colours are searchable without the model: a swatch answers to its notation
+  (`#FF0000`, `RAL 3000`, `NCS S …`), its CSS name (`red`), the other
+  representations (`rgb(…)`, `hsl(…)`), the nearest CSS name and the nearest RAL
+  swatch, plus the words `color` / `colour` / `swatch`.
 
 `⌘F` (the **Ask AI** button, right side of the action bar, where `⌘R Reload`
 sits on the Apps face) arms the search box for Apple's on-device Foundation
@@ -158,6 +162,16 @@ language) the field says so and falls back to the plain byte filter. Requests
 wait 0.8 s after the last keystroke, run one at a time with a fresh session each
 time, and coalesce intermediate prompts, so fast typing cannot trigger
 "too many requests".
+
+Recall does not depend on the model alone: literal matches for the prompt's
+words are searched over the full entry text (any age, any length) and are always
+shown; candidates carry a snippet around the matching part instead of a fixed
+prefix; and when nothing matches literally — e.g. a German prompt like `Vater`
+against English copies — the model first translates the query into English
+keywords (`father`), which are then matched the same deterministic way before the
+model ranks the shortlist. `--ask-probe "<prompt>"` runs this exact pipeline
+against `copy-history.json` and prints indices only, for diagnosing "why wasn't
+it found".
 
 `⌘S` opens the inline bookmark editor with the face-appropriate prefill; saving
 returns to the Bookmarks list with the new row selected and the search field

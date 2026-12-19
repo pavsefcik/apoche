@@ -255,6 +255,20 @@ per request (no transcript growth) behind an explicit busy gate (no
 `concurrentRequests`), retries once after 0.4 s, and never runs on the `record()`
 write path. If the model is unavailable or fails twice, the field shows a short
 status note and falls back to the plain byte filter.
+
+Recall is hybrid and deterministic: colour copies also search by derived terms
+(`ColorLiteral.searchTerms`: standard label/name, other notations, nearest CSS
+name, nearest RAL swatch, `color`/`colour`/`swatch`), so swatches are found
+without the model. `AskQuery` tokenizes the prompt (English and
+German stopwords dropped), searches the full entry text for literal token matches
+(short tokens need word boundaries), and always includes those matches in the
+candidate set and in the final result. When no literal match exists, the model
+first expands the query into English keywords (`Vater` → `father`, `Sohn` → `son`);
+those keywords are matched over the whole collection before ranking, so old and
+long entries are reachable. Candidate snippets keep a window around the first
+keyword hit (head + tail otherwise) instead of a fixed prefix. `--ask-probe
+"<prompt>"` runs the same pipeline against `copy-history.json` and prints indices
+only.
 4. **Apps** — see §7: every open window, Archicad pinned on top.
 
 Search field: focused on open for all four faces; the Apps face gets it when the list does.

@@ -206,17 +206,6 @@ final class BookmarksPanelModel: ObservableObject {
         refresh()
     }
 
-    private func askCandidates() -> [(id: String, text: String)] {
-        let bookmarks = store.bookmarks
-        let ordered = bookmarks.filter(\.pinned) + bookmarks.filter { !$0.pinned }
-        return ordered.prefix(Self.maxAskCandidates).map { bookmark in
-            let parts = [bookmark.title, bookmark.description, bookmark.path]
-                .filter { !$0.isEmpty }
-            let joined = parts.joined(separator: " — ")
-            return (bookmark.id, String(joined.prefix(Self.askCandidateLength)))
-        }
-    }
-
     private func runAsk(immediate: Bool) {
         pendingFilter?.cancel()
         pendingFilter = nil
@@ -235,22 +224,71 @@ final class BookmarksPanelModel: ObservableObject {
             return
         }
 
-        let candidates = askCandidates()
-        guard !candidates.isEmpty else {
-            ask.cancel()
-            askStatus = nil
-            results = []
-            settleSelection()
-            return
+        askStatus = nil
+        ask.submit(prompt: trimmed, immediate: immediate) { [weak self] prompt in
+            guard let self else { return [] }
+            return try await self.rankIDs(for: prompt)
+        }
+    }
+
+    private func bookmarkText(_ bookmark: Bookmark) -> String {
+        [bookmark.title, bookmark.description, bookmark.path]
+            .filter { !$0.isEmpty }
+            .joined(separator: " — ")
+    }
+
+    /// Literal matches over title, description and path (plus keywords expanded
+    /// by the model when nothing matched literally) are always shown; the model
+    /// ranks them and pinned/recent bookmarks fill the context.
+    private func rankIDs(for prompt: String) async throws -> [String] {
+        let bookmarks = store.bookmarks
+        guard !bookmarks.isEmpty else { return [] }
+
+        let tokens = AskQuery.tokens(prompt)
+        var matched = bookmarks.filter { AskQuery.matches(bookmarkText($0), tokens: tokens) }
+
+        var keywords: [String] = []
+        if matched.isEmpty {
+            keywords = try await SemanticRanker.shared.expand(prompt: prompt)
+            if !keywords.isEmpty {
+                matched = bookmarks.filter { AskQuery.matches(bookmarkText($0), tokens: keywords) }
+            }
         }
 
-        askStatus = nil
-        ask.submit(
-            prompt: trimmed,
-            ids: candidates.map(\.id),
-            texts: candidates.map(\.text),
-            immediate: immediate
+        let pinned = bookmarks.filter(\.pinned)
+        let rest = bookmarks.filter { !$0.pinned }
+        var seen = Set<String>()
+        var ordered: [Bookmark] = []
+        for bookmark in matched + pinned + rest where seen.insert(bookmark.id).inserted {
+            ordered.append(bookmark)
+            if ordered.count >= Self.maxAskCandidates { break }
+        }
+
+        let highlight = keywords + tokens
+        let candidates = ordered.map { bookmark in
+            (
+                bookmark.id,
+                AskQuery.snippet(
+                    of: bookmarkText(bookmark),
+                    limit: Self.askCandidateLength,
+                    keywords: highlight
+                )
+            )
+        }
+        guard !candidates.isEmpty else { return [] }
+
+        let indices = try await SemanticRanker.shared.rank(
+            prompt: prompt,
+            candidates: candidates.map(\.1),
+            keywords: keywords
         )
+        var result = indices.compactMap { index in
+            candidates.indices.contains(index) ? candidates[index].0 : nil
+        }
+        for bookmark in matched where !result.contains(bookmark.id) {
+            result.append(bookmark.id)
+        }
+        return result
     }
 
     private func applyRanked(prompt: String, ids: [String]) {

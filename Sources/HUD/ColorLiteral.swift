@@ -546,6 +546,32 @@ extension ColorLiteral {
         return parts.joined(separator: " · ")
     }
 
+    /// Everything the colour can be found by without a model: what was copied,
+    /// its standard name, the other notations for the same colour, the nearest
+    /// CSS name and the nearest RAL swatch. Plain filtering and ask-mode literal
+    /// matching both search this text, so `red` finds `#FF0000`, `3000` finds
+    /// `RAL 3000` and `colour` finds every swatch.
+    var searchTerms: String {
+        var parts: [String] = [source, "color", "colour", "swatch", origin.rawValue]
+        if let label {
+            parts.append(label)
+        }
+        if let name {
+            parts.append(name)
+        }
+        parts.append(hex)
+        parts.append(rgb255)
+        parts.append(hsl)
+        if let nearest = nearestName {
+            parts.append(nearest.name)
+        }
+        if origin != .ral,
+           let ral = ColorSystems.nearestRAL(red: red, green: green, blue: blue) {
+            parts.append(ral)
+        }
+        return parts.joined(separator: " ")
+    }
+
     /// The tooltip: everything the row cannot fit.
     var tooltip: String {
         var lines: [String] = []

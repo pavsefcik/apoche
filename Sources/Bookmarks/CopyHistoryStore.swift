@@ -76,11 +76,20 @@ final class CopyRow: Identifiable {
     ///
     /// A UTF-8 needle only ever matches at a scalar boundary inside valid UTF-8,
     /// so the byte search cannot report a match the string search would not.
+    /// Folded from `askText`, so a colour is also found by its name, hex,
+    /// notation or nearest RAL without the model.
     var searchBytes: Data {
         if let folded { return folded }
-        let value = Self.foldToBytes(entry.text)
+        let value = Self.foldToBytes(askText)
         folded = value
         return value
+    }
+
+    /// The stored text plus derived colour terms (empty for non-colours). Used
+    /// for search and as the material for ask-mode candidate snippets.
+    var askText: String {
+        guard let color else { return entry.text }
+        return entry.text + " " + color.searchTerms
     }
 
     var isSearchTextReady: Bool { folded != nil }

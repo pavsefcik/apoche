@@ -17,6 +17,14 @@ struct SemanticRanking {
     var indices: [Int]
 }
 
+/// English keywords/synonyms for a query, used when the query and the stored
+/// entries are in different languages (for example German "Vater" → "father").
+@Generable
+struct SemanticExpansion {
+    @Guide(description: "1 to 6 English keywords or synonyms that mean the same as the query")
+    var keywords: [String]
+}
+
 /// Asks the on-device Foundation Models model which saved entries fit a plain
 /// language query.
 ///
@@ -45,8 +53,16 @@ actor SemanticRanker {
     /// conversation has to fit the model's small context window.
     private static let instructions = """
     You rank saved clipboard entries and copied file paths against a user's query. \
-    Each candidate is numbered. Return only the numbers of candidates that genuinely fit, \
+    Each candidate is numbered. The query and the candidates may be in different languages: \
+    match by meaning, not spelling (for example German 'Vater' matches English 'father', \
+    'Sohn' matches 'son'). Return only the numbers of candidates that genuinely fit, \
     most relevant first. Never invent candidates; return an empty list when none fit.
+    """
+
+    private static let expansionInstructions = """
+    Translate the user's search query into 1 to 4 English keywords or synonyms that would \
+    appear in a matching text. Output keywords only. For example German 'Vater' -> 'father', \
+    'Sohn' -> 'son', 'Rechnung' -> 'invoice'.
     """
 
     private var isBusy = false
@@ -63,10 +79,40 @@ actor SemanticRanker {
         }
     }
 
+    /// English keywords for a query that had no literal match in the entries
+    /// (e.g. German "Vater" → "father"), so the caller can find matching
+    /// entries that are old, long, or outside the recent-candidate window.
+    /// Returns an empty list when the model offers nothing usable.
+    func expand(prompt: String) async throws -> [String] {
+        guard !prompt.isEmpty else { return [] }
+        guard !isBusy else { throw RankError.busy }
+        isBusy = true
+        defer { isBusy = false }
+
+        try Task.checkCancellation()
+
+        let session = LanguageModelSession(instructions: Self.expansionInstructions)
+        let response = try await session.respond(to: prompt, generating: SemanticExpansion.self)
+
+        try Task.checkCancellation()
+
+        var seen = Set<String>()
+        var result: [String] = []
+        for raw in response.content.keywords {
+            let word = AskQuery.fold(raw)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard word.count >= 2, word.count <= 40, !word.contains(" ") else { continue }
+            guard seen.insert(word).inserted else { continue }
+            result.append(word)
+            if result.count == 6 { break }
+        }
+        return result
+    }
+
     /// Returns 0-based candidate indices, most relevant first, validated against
     /// `candidates.count` and deduplicated. The caller maps them back to rows.
     /// Throws `RankError.busy` without waiting when another request is running.
-    func rank(prompt: String, candidates: [String]) async throws -> [Int] {
+    func rank(prompt: String, candidates: [String], keywords: [String] = []) async throws -> [Int] {
         guard !candidates.isEmpty else { return [] }
         guard !isBusy else { throw RankError.busy }
         isBusy = true
@@ -77,8 +123,9 @@ actor SemanticRanker {
         let numbered = candidates.enumerated()
             .map { "\($0.offset + 1). \($0.element)" }
             .joined(separator: "\n")
+        let related = keywords.isEmpty ? "" : "\nRelated terms: \(keywords.joined(separator: ", "))"
         let request = """
-        Query: \(prompt)
+        Query: \(prompt)\(related)
 
         Candidates:
         \(numbered)
