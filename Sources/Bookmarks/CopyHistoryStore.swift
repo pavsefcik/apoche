@@ -6,6 +6,27 @@ import Foundation
 struct CopyEntry: Codable, Identifiable, Hashable {
     var text: String
     var date: Date
+    /// Pinned entries are exempt from the cap and from Clear All, and keep
+    /// their position when the same text is copied again. Older files have no
+    /// `pinned` key, so decoding it is optional and defaults to false.
+    var pinned: Bool = false
+
+    init(text: String, date: Date, pinned: Bool = false) {
+        self.text = text
+        self.date = date
+        self.pinned = pinned
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case text, date, pinned
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        text = try container.decode(String.self, forKey: .text)
+        date = try container.decode(Date.self, forKey: .date)
+        pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
+    }
 
     /// The text *is* the identity: copying the same thing twice moves the
     /// existing row to the top instead of adding a duplicate.
@@ -41,6 +62,7 @@ final class CopyRow: Identifiable {
     nonisolated var id: String { entry.id }
     var text: String { entry.text }
     var date: Date { entry.date }
+    var pinned: Bool { entry.pinned }
 
     /// The filter's haystack: the text lowercased with diacritics stripped, as
     /// UTF-8 bytes.
@@ -146,6 +168,8 @@ final class CopyHistoryStore: ObservableObject {
     var count: Int { rows.count }
 
     let fileURL: URL
+    /// Cap on **unpinned** entries: pinned rows are exempt, so the file can
+    /// hold `limit` unpinned rows plus however many the user pinned.
     private let limit = 200
 
     /// Anything longer than this (a whole file, a wall of logs) is not
@@ -185,13 +209,33 @@ final class CopyHistoryStore: ObservableObject {
             return
         }
 
-        rows.removeAll { $0.text == text }
-        rows.insert(CopyRow(entry: CopyEntry(text: text, date: Date())), at: 0)
-
-        if rows.count > limit {
-            rows = Array(rows.prefix(limit))
+        if let index = rows.firstIndex(where: { $0.text == text }) {
+            let existing = rows[index].entry
+            if existing.pinned {
+                // The same text was copied again: refresh the date but leave
+                // the pinned row where it is.
+                rows[index] = CopyRow(entry: CopyEntry(text: text, date: Date(), pinned: true))
+            } else {
+                rows.remove(at: index)
+                rows.insert(CopyRow(entry: CopyEntry(text: text, date: Date())), at: 0)
+            }
+        } else {
+            rows.insert(CopyRow(entry: CopyEntry(text: text, date: Date())), at: 0)
         }
 
+        trimUnpinned()
+        persist()
+    }
+
+    /// Pin or unpin one entry without moving it. Unpinning can put the list over
+    /// the cap, so the oldest unpinned rows go.
+    func setPinned(text: String, pinned: Bool) {
+        guard let index = rows.firstIndex(where: { $0.text == text }) else { return }
+        var entry = rows[index].entry
+        guard entry.pinned != pinned else { return }
+        entry.pinned = pinned
+        rows[index] = CopyRow(entry: entry)
+        trimUnpinned()
         persist()
     }
 
@@ -201,9 +245,31 @@ final class CopyHistoryStore: ObservableObject {
         persist()
     }
 
+    /// Clear All leaves pinned entries alone.
     func clear() {
-        rows = []
+        rows = rows.filter { $0.entry.pinned }
         persist()
+    }
+
+    /// Enforces the cap over unpinned rows only, keeping pinned rows where they
+    /// are (the list stays newest-first for the unpinned ones).
+    private func trimUnpinned() {
+        var unpinned = 0
+        var keep: [CopyRow] = []
+        keep.reserveCapacity(rows.count)
+        for row in rows {
+            if row.entry.pinned {
+                keep.append(row)
+                continue
+            }
+            unpinned += 1
+            if unpinned <= limit {
+                keep.append(row)
+            }
+        }
+        if keep.count != rows.count {
+            rows = keep
+        }
     }
 
     private func persist() {
@@ -252,7 +318,12 @@ final class CopyHistoryStore: ObservableObject {
         }
 
         let decoded = try JSONDecoder().decode([CopyEntry].self, from: data)
-        return Array(decoded.prefix(limit))
+        var unpinned = 0
+        return decoded.filter { entry in
+            if entry.pinned { return true }
+            unpinned += 1
+            return unpinned <= limit
+        }
     }
 }
 

@@ -4,6 +4,27 @@ import Foundation
 struct HistoryEntry: Codable, Identifiable, Hashable {
     var path: String
     var date: Date
+    /// Pinned entries are exempt from the cap and from Clear All, and keep
+    /// their position when the same path is copied again. Older files have no
+    /// `pinned` key, so decoding it is optional and defaults to false.
+    var pinned: Bool = false
+
+    init(path: String, date: Date, pinned: Bool = false) {
+        self.path = path
+        self.date = date
+        self.pinned = pinned
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case path, date, pinned
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        path = try container.decode(String.self, forKey: .path)
+        date = try container.decode(Date.self, forKey: .date)
+        pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
+    }
 
     var id: String { path }
 }
@@ -16,6 +37,7 @@ final class HistoryStore: ObservableObject {
     @Published private(set) var lastError: String?
 
     let fileURL: URL
+    /// Cap on **unpinned** entries: pinned rows are exempt.
     private let limit = 250
 
     init(fileURL: URL = HistoryStore.defaultFileURL) {
@@ -41,15 +63,31 @@ final class HistoryStore: ObservableObject {
         guard !normalized.isEmpty else { return }
 
         // Add in reverse so a multi-line copy keeps its original order at the top.
+        // A pinned path keeps its position; its date still refreshes.
         for path in normalized.reversed() {
-            entries.removeAll { $0.path == path }
-            entries.insert(HistoryEntry(path: path, date: Date()), at: 0)
+            if let index = entries.firstIndex(where: { $0.path == path }) {
+                if entries[index].pinned {
+                    entries[index].date = Date()
+                } else {
+                    entries.remove(at: index)
+                    entries.insert(HistoryEntry(path: path, date: Date()), at: 0)
+                }
+            } else {
+                entries.insert(HistoryEntry(path: path, date: Date()), at: 0)
+            }
         }
 
-        if entries.count > limit {
-            entries = Array(entries.prefix(limit))
-        }
+        trimUnpinned()
+        persist()
+    }
 
+    /// Pin or unpin one entry without moving it. Unpinning can put the list over
+    /// the cap, so the oldest unpinned rows go.
+    func setPinned(path: String, pinned: Bool) {
+        guard let index = entries.firstIndex(where: { $0.path == path }) else { return }
+        guard entries[index].pinned != pinned else { return }
+        entries[index].pinned = pinned
+        trimUnpinned()
         persist()
     }
 
@@ -59,9 +97,31 @@ final class HistoryStore: ObservableObject {
         persist()
     }
 
+    /// Clear All leaves pinned entries alone.
     func clear() {
-        entries = []
+        entries = entries.filter(\.pinned)
         persist()
+    }
+
+    /// Enforces the cap over unpinned rows only, keeping pinned rows where they
+    /// are.
+    private func trimUnpinned() {
+        var unpinned = 0
+        var keep: [HistoryEntry] = []
+        keep.reserveCapacity(entries.count)
+        for entry in entries {
+            if entry.pinned {
+                keep.append(entry)
+                continue
+            }
+            unpinned += 1
+            if unpinned <= limit {
+                keep.append(entry)
+            }
+        }
+        if keep.count != entries.count {
+            entries = keep
+        }
     }
 
     private func persist() {
@@ -97,6 +157,11 @@ final class HistoryStore: ObservableObject {
         }
 
         let decoded = try JSONDecoder().decode([HistoryEntry].self, from: data)
-        return Array(decoded.prefix(limit))
+        var unpinned = 0
+        return decoded.filter { entry in
+            if entry.pinned { return true }
+            unpinned += 1
+            return unpinned <= limit
+        }
     }
 }

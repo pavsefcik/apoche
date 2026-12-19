@@ -46,13 +46,16 @@ once more, because the app is signed by a new identity.
 | `↩` | open / switch / commit |
 | `⌥↩` | open in the other container (new window ↔ new tab) |
 | `⌘S` | the action-bar button of the face you are on: `[⌘S] Add from Finder` (Bookmarks) or `[⌘S] Bookmark` (Path History) |
+| `⌘F` | **Ask AI** — the action-bar button on Bookmarks, Path History and Copy History arms Foundation Models ranking in the search box; the prompt selects entries, never writes text; press again, `esc`, or `⌫` on an empty field to disarm |
+| `Pin` | right of Copy on both history faces: keeps the selected entry out of the cap and Clear All, and in its position when re-copied |
 | `⌘1`–`⌘9` | pick row n and open it — rows are numbered, and the number follows filter and sort |
 | `⌘N` | New File — asks for the format, then creates it in Finder's insertion folder and reveals it |
 | `⌘M` | Merge All Finders |
 | `⌘R` | reload the window list (Apps face only; the list faces track their stores live) |
 | `⌘,` | Settings |
 | `⌫` | deletes a character; an empty field consumes the key |
-| `esc` | cancel editor, end delete mode, clear search, then close |
+| `esc` | cancel editor, end delete mode, disarm ask mode, clear search, then close |
+| `⌫` | deletes a character; an empty field disarms ask mode, else consumes the key |
 | `⌥⌘C` | Finder's Copy as Pathname — listed for reference, Apoché does not register or run it |
 | `⇧⌘G` | Finder's Go to Folder — likewise Finder's own (no longer listed in the HUD) |
 
@@ -100,13 +103,19 @@ the **Connect Finder** button, and hence no prompt on a timer or from
 Everything lives in `~/Library/Application Support/Apoché/`: `bookmarks.json`,
 `path-history.json` and `copy-history.json`. Older builds called the path
 history `history.json`; on launch it is renamed once to `path-history.json`.
+
+Retention is by count only — entries do not expire with age. Path History keeps
+250 and Copy History 200 entries, newest first (copies over 20 000 characters are
+not recorded); Bookmarks are unbounded. Pinned entries are exempt from the cap
+and from Clear All, and keep their position when the same text or path is copied
+again, so things you need months later stay put.
 Back up by copying the folder out, restore by copying the files back in —
 **Reveal Data Folder (for Export/Import)** in Settings opens it.
 
 ## Test hooks
 
 ```sh
-build/Apoché.app/Contents/MacOS/Apoche --version        # Apoché 0.201.0-rc3 (6)
+build/Apoché.app/Contents/MacOS/Apoche --version        # Apoché 0.201.0-rc4 (7)
 build/Apoché.app/Contents/MacOS/Apoche --selftest       # bundle, signature, data, HUD,
                                                         # hotkey, onboarding/permissions, data, versions
 build/Apoché.app/Contents/MacOS/Apoche --list           # running Archicad instances
@@ -136,8 +145,19 @@ Archicad; the usual `--show <mode>` keeps the app running with the HUD open.
   or window name.
 - **Bookmarks** — search, relevance/name/recent sort, pin, inline add/edit
   (multi-select delete), open.
-- **Path History** — filter, copy, open, add bookmark, delete, clear.
-- **Copy History** — filter, colour/NCS/RAL swatches, copy, delete, clear.
+- **Path History** — filter or `⌘F` ask, copy, open, add bookmark, pin, delete, clear.
+- **Copy History** — filter or `⌘F` ask, colour/NCS/RAL swatches, copy, pin, delete, clear.
+
+`⌘F` (the **Ask AI** button, right side of the action bar, where `⌘R Reload`
+sits on the Apps face) arms the search box for Apple's on-device Foundation
+Models model on the three list faces (Bookmarks, Path History, Copy History):
+typing a description shows the saved entries that best fit, in rank order. The
+model only returns entry numbers — it never writes answers into the list. When
+the model is unavailable (Apple Intelligence off, unsupported device or
+language) the field says so and falls back to the plain byte filter. Requests
+wait 0.8 s after the last keystroke, run one at a time with a fresh session each
+time, and coalesce intermediate prompts, so fast typing cannot trigger
+"too many requests".
 
 `⌘S` opens the inline bookmark editor with the face-appropriate prefill; saving
 returns to the Bookmarks list with the new row selected and the search field

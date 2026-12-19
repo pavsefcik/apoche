@@ -208,6 +208,7 @@ final class HUDController: NSObject {
 
     private static let testKeys: [String: (keyCode: UInt16, characters: String)] = [
         "a": (0, "a"), "s": (1, "s"), "c": (8, "c"), "b": (11, "b"), "p": (35, "p"),
+        "f": (3, "f"),
         "g": (5, "g"), "m": (40, "m"), "r": (15, "r"), "1": (18, "1"), "2": (19, "2"),
         "3": (20, "3"), "4": (21, "4"), "5": (23, "5"), "6": (22, "6"), "7": (26, "7"),
         "8": (28, "8"), "9": (25, "9"), "n": (45, "n"),
@@ -490,6 +491,9 @@ final class HUDController: NSObject {
                 // `⌘S` belongs to the two faces that hold a path worth saving.
                 case "s" where model.canBookmarkSelection: model.saveBookmark(); return true
                 case "m": FinderActuator.perform(.mergeWindows); return true
+                // `⌘F` arms Foundation Models ranking in the search box of the
+                // three list faces; pressing it again disarms.
+                case "f" where model.canAsk: model.toggleAskMode(); return true
                 // `⌘N` asks for a format and creates the file in Finder's folder.
                 case "n": model.beginNewFilePicker(); return true
                 // `⌘R` reloads the window list, and only that: the three list
@@ -506,10 +510,14 @@ final class HUDController: NSObject {
             }
         }
 
-        // Backspace: empty field consumes the key (no beep); with text the
-        // field edits itself.
+        // Backspace: an empty field disarms ask mode if armed, otherwise it
+        // just consumes the key (no beep); with text the field edits itself.
         if event.keyCode == 51, !command, !control, !option {
-            return !model.hasSearchText
+            if !model.hasSearchText {
+                if model.isAskArmed { model.dismissAsk() }
+                return true
+            }
+            return false
         }
 
         switch event.keyCode {
@@ -594,6 +602,10 @@ final class HUDController: NSObject {
         }
         if model.isDeleteMode {
             model.endDeleteMode()
+            return
+        }
+        if model.isAskArmed {
+            model.dismissAsk()
             return
         }
         if model.hasSearchText {

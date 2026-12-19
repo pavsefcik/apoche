@@ -299,6 +299,46 @@ final class HUDModel: ObservableObject {
         }
     }
 
+    /// ⌘F is armed on every list face: Bookmarks, Path History and Copy History.
+    var canAsk: Bool { mode != .apps }
+
+    var isAskArmed: Bool {
+        switch mode {
+        case .bookmarks: return bookmarks.askArmed
+        case .paths: return paths.askArmed
+        case .copies: return copies.askArmed
+        case .apps: return false
+        }
+    }
+
+    func toggleAskMode() {
+        switch mode {
+        case .bookmarks: bookmarks.toggleAsk()
+        case .paths: paths.toggleAsk()
+        case .copies: copies.toggleAsk()
+        case .apps: NSSound.beep()
+        }
+        requestFocus()
+    }
+
+    /// Esc while armed: drop back to the plain filter and empty the prompt.
+    func dismissAsk() {
+        switch mode {
+        case .bookmarks:
+            bookmarks.disarmAsk()
+            bookmarks.query = ""
+        case .paths:
+            paths.disarmAsk()
+            paths.query = ""
+        case .copies:
+            copies.disarmAsk()
+            copies.query = ""
+        case .apps:
+            break
+        }
+        requestFocus()
+    }
+
     var isEditingBookmark: Bool { bookmarks.editor != nil }
 
     var isDeleteMode: Bool { bookmarks.deleteMode }

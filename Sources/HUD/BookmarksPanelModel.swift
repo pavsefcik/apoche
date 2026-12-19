@@ -20,7 +20,7 @@ final class BookmarksPanelModel: ObservableObject {
     /// Typed into the search field. Filtering runs on every keystroke; at
     /// bookmark-list sizes the ranking is a few dozen microseconds.
     @Published var query = "" {
-        didSet { refresh() }
+        didSet { queryDidChange() }
     }
 
     @Published var sort: BookmarkSort = .relevance {
@@ -47,12 +47,24 @@ final class BookmarksPanelModel: ObservableObject {
     @Published private(set) var scrollRequest: ScrollRequest?
     private var scrollGeneration = 0
 
+    /// ⌘F arms the search box for Foundation Models: the prompt asks the
+    /// on-device model which bookmarks fit. Never persisted.
+    @Published private(set) var askArmed = false
+    /// Short note shown in the search field (FM unavailable / failed).
+    @Published private(set) var askStatus: String?
+    @Published private(set) var isRanking = false
+
     let store: BookmarkStore
     private var storeObserver: AnyCancellable?
 
     /// Opening and editing leave the face: the controller closes the HUD and
     /// hands the path to Finder or the browser.
     var openHandler: ((Bookmark, OpenMode?) -> Void)?
+
+    private var pendingFilter: DispatchWorkItem?
+    private let ask = AskSession()
+    private static let maxAskCandidates = 40
+    private static let askCandidateLength = 200
 
     init(store: BookmarkStore) {
         self.store = store
@@ -61,6 +73,16 @@ final class BookmarksPanelModel: ObservableObject {
         // step without waiting for the next keystroke.
         storeObserver = store.objectWillChange.sink { [weak self] _ in
             Task { @MainActor in self?.refresh() }
+        }
+
+        ask.onResult = { [weak self] prompt, ids in
+            self?.applyRanked(prompt: prompt, ids: ids)
+        }
+        ask.onFailure = { [weak self] prompt, error in
+            self?.applyAskFailure(prompt: prompt, error: error)
+        }
+        ask.onRankingChange = { [weak self] ranking in
+            self?.isRanking = ranking
         }
     }
 
@@ -83,7 +105,13 @@ final class BookmarksPanelModel: ObservableObject {
         store.load()
         editor = nil
         endDeleteMode()
+        askArmed = false
+        askStatus = nil
+        isRanking = false
+        ask.cancel()
         query = ""
+        pendingFilter?.cancel()
+        pendingFilter = nil
         refresh()
     }
 
@@ -113,13 +141,154 @@ final class BookmarksPanelModel: ObservableObject {
     }
 
     func refresh() {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        results = BookmarkRanker.arrange(store.bookmarks, query: trimmed, sort: sort)
+        pendingFilter?.cancel()
+        pendingFilter = nil
 
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            ask.cancel()
+            if askArmed, case .unavailable(let reason) = SemanticRanker.availability {
+                askStatus = String(format: L("FM unavailable — filtering (%@)"), reason)
+            } else {
+                askStatus = nil
+            }
+            results = BookmarkRanker.arrange(store.bookmarks, query: "", sort: sort)
+            settleSelection()
+            return
+        }
+
+        if askArmed {
+            runAsk(immediate: true)
+            return
+        }
+
+        ask.cancel()
+        askStatus = nil
+        results = BookmarkRanker.arrange(store.bookmarks, query: trimmed, sort: sort)
+        settleSelection()
+    }
+
+    private func settleSelection() {
         if let selectedID, results.contains(where: { $0.id == selectedID }) {
             return
         }
         selectedID = results.first?.id
+    }
+
+    // MARK: Ask (Foundation Models)
+
+    /// ⌘F: arm or disarm model ranking in the search box.
+    func toggleAsk() {
+        if askArmed {
+            disarmAsk()
+        } else {
+            armAsk()
+        }
+    }
+
+    func armAsk() {
+        guard !askArmed else { return }
+        askArmed = true
+        if case .unavailable(let reason) = SemanticRanker.availability {
+            askStatus = String(format: L("FM unavailable — filtering (%@)"), reason)
+        } else {
+            askStatus = nil
+        }
+        refresh()
+    }
+
+    func disarmAsk() {
+        guard askArmed else { return }
+        askArmed = false
+        askStatus = nil
+        isRanking = false
+        ask.cancel()
+        refresh()
+    }
+
+    private func askCandidates() -> [(id: String, text: String)] {
+        let bookmarks = store.bookmarks
+        let ordered = bookmarks.filter(\.pinned) + bookmarks.filter { !$0.pinned }
+        return ordered.prefix(Self.maxAskCandidates).map { bookmark in
+            let parts = [bookmark.title, bookmark.description, bookmark.path]
+                .filter { !$0.isEmpty }
+            let joined = parts.joined(separator: " — ")
+            return (bookmark.id, String(joined.prefix(Self.askCandidateLength)))
+        }
+    }
+
+    private func runAsk(immediate: Bool) {
+        pendingFilter?.cancel()
+        pendingFilter = nil
+
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard askArmed, !trimmed.isEmpty else {
+            refresh()
+            return
+        }
+
+        if case .unavailable(let reason) = SemanticRanker.availability {
+            ask.cancel()
+            askStatus = String(format: L("FM unavailable — filtering (%@)"), reason)
+            results = BookmarkRanker.arrange(store.bookmarks, query: trimmed, sort: sort)
+            settleSelection()
+            return
+        }
+
+        let candidates = askCandidates()
+        guard !candidates.isEmpty else {
+            ask.cancel()
+            askStatus = nil
+            results = []
+            settleSelection()
+            return
+        }
+
+        askStatus = nil
+        ask.submit(
+            prompt: trimmed,
+            ids: candidates.map(\.id),
+            texts: candidates.map(\.text),
+            immediate: immediate
+        )
+    }
+
+    private func applyRanked(prompt: String, ids: [String]) {
+        // A result for an older prompt must not flash over the newer one the
+        // user is still typing.
+        guard prompt == query.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+        let byID = Dictionary(
+            store.bookmarks.map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        results = ids.compactMap { byID[$0] }
+        askStatus = nil
+        settleSelection()
+    }
+
+    private func applyAskFailure(prompt: String, error: Error) {
+        guard prompt == query.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+        askStatus = String(format: L("FM failed — filtering (%@)"), error.localizedDescription)
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            results = BookmarkRanker.arrange(store.bookmarks, query: "", sort: sort)
+        } else {
+            results = BookmarkRanker.arrange(store.bookmarks, query: trimmed, sort: sort)
+        }
+        settleSelection()
+    }
+
+    private func queryDidChange() {
+        pendingFilter?.cancel()
+        pendingFilter = nil
+
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || !askArmed {
+            refresh()
+            return
+        }
+
+        runAsk(immediate: false)
     }
 
     func moveSelection(_ delta: Int) {

@@ -121,6 +121,8 @@ inserted below the rows: the inset is part of the height the window is sized fro
 
 - **Row 1** is hints from the left — `← → Switch`, `↩ Select`, `⌘1–9 Direct`, `esc Close`,
   `⌘N New File` — with `⌥⌘C Copy Path in Finder` always right-aligned.
+  `⌘F Ask AI` is *not* here: like `⌘R Reload` on the Apps face it lives right-aligned in the
+  action bar of the faces that own it (Bookmarks, Path History, Copy History).
   `⌘R Reload` is *not* in this row: it is a command of the Apps face and lives in that face's
   action bar, which keeps one row of the same width for all four faces.
   `← →` switch faces while the filter is empty; with text in the field they move the caret.
@@ -165,6 +167,7 @@ consumed so it cannot beep, and `esc` steps back one level at a time.
 | typing | filters the current face immediately (bare letters, digits and space are text) |
 | `⌘A` `⌘B` `⌘P` `⌘C` | faces: Apps, Bookmarks, Path History, Copy History (`⌘C` copies the selected row on the two history faces instead of switching away) |
 | `⌘S` | save bookmark — only on the Bookmarks and Path History faces (§5) |
+| `⌘F` | arm Foundation Models ranking in the search box — Bookmarks, Path History and Copy History; toggles off on a second press, `esc`, or `⌫` on an empty field |
 | `⌘M` | merge Finders |
 | `⌘1…⌘9` | pick row n and open it |
 | `⌘N` | New File — choose Markdown / plain text / rich text / CSV, write it in Finder's folder |
@@ -172,12 +175,12 @@ consumed so it cannot beep, and `esc` steps back one level at a time.
 | `⇥` / `⇧⇥` | next / previous face |
 | `↑ ↓` / `fn`-arrows | move selection |
 | `← →` | previous / next face while the filter is empty; with text they move the caret |
-| `⌫` | delete a character; an empty field consumes the key |
+| `⌫` | delete a character; an empty field disarms ask mode, else consumes the key |
 | `↩` | open / switch / commit |
 | `⌘,` | open Settings |
 | `⌥⌘C` | Copy Path in Finder — Finder's own Copy as Pathname, listed only |
 | `⇧⌘G` | Go to Path in Finder — Finder's own, listed only |
-| `esc` | inline editor cancel, else delete-mode end, else clear search if non-empty, else close HUD |
+| `esc` | inline editor cancel, else delete-mode end, else disarm ask mode, else clear search if non-empty, else close HUD |
 
 `⌘A…⌘C`, `⌘S`, `⌘R`, `⌘N`, `⌘M`, `⌘1…⌘9`, `⇥` and `⌘,` are intercepted by the local key
 monitor, so they work while the search field has focus. `⌘1…⌘4` are direct-row keys, not a
@@ -228,10 +231,30 @@ mixes every app, the icon is the fastest reading, and it never swaps away on hov
 1. **Bookmarks** — search, sort (relevance/name/recent), pin, inline add/edit/delete
    multi-select, open. Port `QuickPanelModel` + `BookmarkStore` + `BookmarkEditorView` +
    `BookmarkRanker` unchanged, minus popover plumbing.
-2. **Path History** — `HistoryStore` + `HistoryPanelModel` + `HistoryPanelView`.
-   Filter, `[⌘C] Copy`, `[⌘S] Bookmark`, Delete, Clear All; `↩` or double-click opens.
-3. **Copy History** — `CopyHistoryStore` + `CopyHistoryPanelModel` + `CopyHistoryPanelView`.
-   Colour/NCS/RAL swatches, tooltips, right-click actions.
+2. **Path History** — `HistoryStore` + `PathsPanelModel` + `PathsView`.
+   Filter or `⌘F` ask, `[⌘C] Copy`, Pin, `[⌘S] Bookmark`, Delete, Clear All; `↩` or
+   double-click opens.
+3. **Copy History** — `CopyHistoryStore` + `CopiesPanelModel` + `CopiesView`.
+   Colour/NCS/RAL swatches, tooltips, right-click actions, Pin, `⌘F` ask.
+
+**Pins.** Both history faces store `pinned` per entry (optional on decode, default
+false so older files still load). Pinned rows are exempt from the count caps
+(Path 250, Copy 200 unpinned entries), survive Clear All, keep their position when
+the same entry is copied again, and still delete via the explicit Delete action.
+
+**Ask mode (⌘F).** Arms Foundation Models on the search box of the three list
+faces (Bookmarks, Path History, Copy History). The prompt is never matched as bytes; `SemanticRanker` sends up to 40
+candidates (pinned then newest, clipped to ~180–200 characters) to the on-device
+`SystemLanguageModel` and asks for a `@Generable` list of candidate numbers,
+ordered by relevance. Only the returned numbers select and order existing rows —
+the model produces no text in the UI. `AskSession` is single-flight: typing waits
+0.8 s after the last keystroke, only one request is ever in flight, prompts typed
+while it runs coalesce into one pending request (newest wins), and a stale result
+never replaces the list. `SemanticRanker` creates a fresh `LanguageModelSession`
+per request (no transcript growth) behind an explicit busy gate (no
+`concurrentRequests`), retries once after 0.4 s, and never runs on the `record()`
+write path. If the model is unavailable or fails twice, the field shows a short
+status note and falls back to the plain byte filter.
 4. **Apps** — see §7: every open window, Archicad pinned on top.
 
 Search field: focused on open for all four faces; the Apps face gets it when the list does.
@@ -358,6 +381,9 @@ extension used stay handled for compatibility, but nothing registers them.
 `~/Library/Application Support/Apoché/` holds `bookmarks.json`, `path-history.json` and
 `copy-history.json`. On launch, a legacy `history.json` is renamed to `path-history.json` once
 (moved, never overwritten; if both exist the new file wins and the old is left alone).
+Retention is by count only (no age expiry): 250 unpinned paths, 200 unpinned copies (entries
+over 20 000 characters are rejected); bookmarks are unbounded. Pinned entries do not count
+against the caps.
 Export/import is copying the folder out and back in; Settings exposes it as
 **Reveal Data Folder (for Export/Import)**.
 

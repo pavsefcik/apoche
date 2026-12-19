@@ -84,7 +84,7 @@ func runSelfTest() -> Bool {
     let build = info["CFBundleVersion"] as? String ?? ""
 
     check("bundle id", bundleID == "com.pavel.apoche", bundleID)
-    check("version", version == "0.201.0-rc3" && build == "6", "\(version) (\(build))")
+    check("version", version == "0.201.0-rc4" && build == "7", "\(version) (\(build))")
 
     let bundlePath = Bundle.main.bundlePath
     let signature = runProcess("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundlePath])
@@ -249,6 +249,66 @@ func runSelfTest() -> Bool {
                 && (try? Data(contentsOf: currentBoth)) == Data("[\"new\"]".utf8)
                 && FileManager.default.fileExists(atPath: legacyBoth.path),
               "path-history.json left untouched")
+
+        // Pins: exempt from the cap and from Clear All, and re-copying a pinned
+        // entry refreshes its date without moving it.
+        let pinFolder = fixtureRoot.appendingPathComponent("pins", isDirectory: true)
+        try? FileManager.default.createDirectory(at: pinFolder, withIntermediateDirectories: true)
+
+        let copyStore = CopyHistoryStore(fileURL: pinFolder.appendingPathComponent("copy-history.json"))
+        copyStore.record(text: "pinned-one")
+        copyStore.setPinned(text: "pinned-one", pinned: true)
+        for index in 0..<205 { copyStore.record(text: "u\(index)") }
+        let pinnedIndex = copyStore.rows.firstIndex { $0.text == "pinned-one" }
+        copyStore.record(text: "pinned-one")
+        let pinnedIndexAfterRecopy = copyStore.rows.firstIndex { $0.text == "pinned-one" }
+        let pinnedDate = copyStore.rows.first { $0.text == "pinned-one" }?.date
+        copyStore.clear()
+        check("copy pin cap + clear",
+              copyStore.rows.count == 1
+                && copyStore.rows.first?.text == "pinned-one"
+                && copyStore.rows.first?.pinned == true
+                && pinnedIndex != nil && pinnedIndex == pinnedIndexAfterRecopy
+                && pinnedDate != nil,
+              "pin survived 205 clips and Clear All; position \(pinnedIndex.map(String.init) ?? "?")")
+
+        let pathStore = HistoryStore(fileURL: pinFolder.appendingPathComponent("path-history.json"))
+        pathStore.record(paths: ["/tmp/pinned-path"])
+        pathStore.setPinned(path: "/tmp/pinned-path", pinned: true)
+        for index in 0..<255 { pathStore.record(paths: ["/tmp/u\(index)"]) }
+        let pathPinnedIndex = pathStore.entries.firstIndex { $0.path == "/tmp/pinned-path" }
+        pathStore.clear()
+        check("path pin cap + clear",
+              pathStore.entries.count == 1
+                && pathStore.entries.first?.path == "/tmp/pinned-path"
+                && pathStore.entries.first?.pinned == true
+                && pathPinnedIndex != nil,
+              "pin survived 255 paths and Clear All")
+
+        // Old files without `pinned` still decode, defaulting to unpinned.
+        let legacyCopy = pinFolder.appendingPathComponent("legacy-copy.json")
+        try? Data("[{\"text\":\"legacy\",\"date\":0}]".utf8).write(to: legacyCopy)
+        let legacyCopyStore = CopyHistoryStore(fileURL: legacyCopy)
+        legacyCopyStore.load()
+        let legacyPath = pinFolder.appendingPathComponent("legacy-path.json")
+        try? Data("[{\"path\":\"/tmp/legacy\",\"date\":0}]".utf8).write(to: legacyPath)
+        let legacyPathStore = HistoryStore(fileURL: legacyPath)
+        legacyPathStore.load()
+        check("legacy files without pinned decode",
+              legacyCopyStore.lastError == nil && legacyCopyStore.rows.count == 1
+                && legacyCopyStore.rows.first?.pinned == false
+                && legacyPathStore.lastError == nil && legacyPathStore.entries.count == 1
+                && legacyPathStore.entries.first?.pinned == false,
+              "pinned defaults to false")
+    }
+
+    // Foundation Models availability: printed, never treated as a failure —
+    // the ask mode falls back to the byte filter when it is unavailable.
+    switch SemanticRanker.availability {
+    case .available:
+        check("foundation models", true, "available (⌘F ask mode)")
+    case .unavailable(let reason):
+        check("foundation models", true, "unavailable: \(reason) (⌘F falls back to filter)")
     }
 
     try? FileManager.default.removeItem(at: fixtureRoot)
@@ -363,7 +423,7 @@ func runSelfTest() -> Bool {
 let arguments = CommandLine.arguments
 
 if arguments.contains("--version") {
-    print("Apoché 0.201.0-rc3 (6)")
+    print("Apoché 0.201.0-rc4 (7)")
     exit(0)
 }
 

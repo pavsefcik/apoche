@@ -36,10 +36,12 @@ struct BookmarksView: View {
     private var header: some View {
         HStack(spacing: 10) {
             SearchField(
-                placeholder: L("Filter bookmarks"),
+                placeholder: L(model.askArmed ? "Ask what you are looking for" : "Filter bookmarks"),
                 text: $model.query,
                 focus: $searchFocused,
-                onSubmit: { model.commit() }
+                onSubmit: { model.commit() },
+                armed: model.askArmed,
+                status: model.isRanking ? L("Ranking…") : model.askStatus
             )
 
             SortPopUpButton(selection: $model.sort)
@@ -268,7 +270,16 @@ struct BookmarksView: View {
                 .help(L("Delete"))
                 .buttonStyle(PanelButtonStyle())
 
-                Spacer(minLength: 0)
+            Spacer(minLength: 0)
+
+            Button {
+                model.toggleAsk()
+                focusSearchField()
+            } label: {
+                HUDKeyHint(key: "F", label: L("Ask AI"), active: model.askArmed, modifiers: "\u{2318}")
+            }
+            .buttonStyle(.plain)
+            .help(L("Ask AI — rank these entries by a description (\u{2318}F)"))
             }
         }
         .padding(.horizontal, 14)

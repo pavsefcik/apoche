@@ -47,10 +47,12 @@ struct PathsView: View {
     private var header: some View {
         HStack(spacing: 12) {
             SearchField(
-                placeholder: L("Filter path history"),
+                placeholder: L(model.askArmed ? "Ask what you are looking for" : "Filter path history"),
                 text: $model.query,
                 focus: $searchFocused,
-                onSubmit: { model.commit() }
+                onSubmit: { model.commit() },
+                armed: model.askArmed,
+                status: model.isRanking ? L("Ranking…") : model.askStatus
             )
 
             Spacer(minLength: 0)
@@ -128,6 +130,13 @@ struct PathsView: View {
             }
 
             Spacer(minLength: 0)
+
+            if entry.pinned {
+                Image(systemName: "pin.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .help(L("Pinned — exempt from the cap and Clear All"))
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
@@ -154,6 +163,9 @@ struct PathsView: View {
             Button(L("Copy Path")) {
                 model.select(entry)
                 model.copySelected()
+            }
+            Button(entry.pinned ? L("Unpin") : L("Pin")) {
+                model.togglePin(entry)
             }
             Button(L("Open")) {
                 model.select(entry)
@@ -216,13 +228,33 @@ struct PathsView: View {
             .buttonStyle(PanelButtonStyle())
             .help(L("Copy the selected path (\u{2318}C)"))
 
+            Button {
+                model.togglePinSelected()
+            } label: {
+                Label(model.selected?.pinned == true ? L("Unpin") : L("Pin"),
+                      systemImage: model.selected?.pinned == true ? "pin.slash" : "pin")
+            }
+            .disabled(model.selected == nil)
+            .buttonStyle(PanelButtonStyle())
+            .help(L("Keep the selected path out of the cap and Clear All"))
+
             Button(L("Clear All")) {
                 model.clearAll()
             }
-            .disabled(model.entries.isEmpty)
+            .disabled(!model.hasUnpinned)
             .buttonStyle(PanelButtonStyle())
+            .help(L("Removes every saved path except pinned ones"))
 
             Spacer(minLength: 0)
+
+            Button {
+                model.toggleAsk()
+                focusSearchField()
+            } label: {
+                HUDKeyHint(key: "F", label: L("Ask AI"), active: model.askArmed, modifiers: "\u{2318}")
+            }
+            .buttonStyle(.plain)
+            .help(L("Ask AI — rank these entries by a description (\u{2318}F)"))
         }
         .padding(.horizontal, 14)
         .frame(maxHeight: .infinity)

@@ -21,6 +21,13 @@ final class CopiesPanelModel: ObservableObject {
     @Published private(set) var scrollRequest: ScrollRequest?
     private var scrollGeneration = 0
 
+    /// ⌘F arms the search box for Foundation Models: the prompt is not matched
+    /// as bytes, it asks the on-device model which entries fit. Never persisted.
+    @Published private(set) var askArmed = false
+    /// Short note shown in the search field (FM unavailable / failed).
+    @Published private(set) var askStatus: String?
+    @Published private(set) var isRanking = false
+
     /// Bumped when Copy was used; the view shows its confirmation toast.
     @Published private(set) var copiedGeneration = 0
 
@@ -33,6 +40,14 @@ final class CopiesPanelModel: ObservableObject {
     /// delay is below the threshold where the list feels like it lags behind.
     private var pendingFilter: DispatchWorkItem?
     private static let filterDelay: TimeInterval = 0.1
+
+    /// Single-flight ask driver: debounces typing, coalesces intermediate
+    /// prompts, and never lets two model requests overlap.
+    private let ask = AskSession()
+    /// The model is sent at most this many candidates, each clipped to
+    /// `askCandidateLength`, so the request fits the model's context window.
+    private static let maxAskCandidates = 40
+    private static let askCandidateLength = 180
 
     /// Background fold, a slice at a time — see `warmSearchText()`.
     private var warmIndex = 0
@@ -49,6 +64,16 @@ final class CopiesPanelModel: ObservableObject {
                 self.warmSearchText()
             }
         }
+
+        ask.onResult = { [weak self] prompt, ids in
+            self?.applyRanked(prompt: prompt, ids: ids)
+        }
+        ask.onFailure = { [weak self] prompt, error in
+            self?.applyAskFailure(prompt: prompt, error: error)
+        }
+        ask.onRankingChange = { [weak self] ranking in
+            self?.isRanking = ranking
+        }
     }
 
     var selected: CopyRow? {
@@ -60,8 +85,17 @@ final class CopiesPanelModel: ObservableObject {
         !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// Whether Clear All would remove anything (pinned rows survive it).
+    var hasUnpinned: Bool {
+        store.rows.contains { !$0.entry.pinned }
+    }
+
     func reset() {
         store.load()
+        askArmed = false
+        askStatus = nil
+        isRanking = false
+        ask.cancel()
         query = ""
         warmIndex = 0
         warmScheduled = false
@@ -75,17 +109,149 @@ final class CopiesPanelModel: ObservableObject {
         pendingFilter?.cancel()
         pendingFilter = nil
 
-        let needle = CopyRow.foldToBytes(query.trimmingCharacters(in: .whitespacesAndNewlines))
-        if needle.isEmpty {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            ask.cancel()
+            if askArmed, case .unavailable(let reason) = SemanticRanker.availability {
+                askStatus = String(format: L("FM unavailable — filtering (%@)"), reason)
+            } else {
+                askStatus = nil
+            }
             entries = store.rows
-        } else {
-            entries = store.rows.filter { $0.searchBytes.range(of: needle) != nil }
+            settleSelection()
+            return
         }
 
+        if askArmed {
+            runAsk(immediate: true)
+            return
+        }
+
+        ask.cancel()
+        askStatus = nil
+        entries = substringMatches(trimmed)
+        settleSelection()
+    }
+
+    private func substringMatches(_ trimmed: String) -> [CopyRow] {
+        let needle = CopyRow.foldToBytes(trimmed)
+        return store.rows.filter { $0.searchBytes.range(of: needle) != nil }
+    }
+
+    private func settleSelection() {
         if let selectedID, entries.contains(where: { $0.id == selectedID }) {
             return
         }
         selectedID = entries.first?.id
+    }
+
+    // MARK: Ask (Foundation Models)
+
+    /// ⌘F: arm or disarm model ranking in the search box.
+    func toggleAsk() {
+        if askArmed {
+            disarmAsk()
+        } else {
+            armAsk()
+        }
+    }
+
+    func armAsk() {
+        guard !askArmed else { return }
+        askArmed = true
+        if case .unavailable(let reason) = SemanticRanker.availability {
+            askStatus = String(format: L("FM unavailable — filtering (%@)"), reason)
+        } else {
+            askStatus = nil
+        }
+        refresh()
+    }
+
+    func disarmAsk() {
+        guard askArmed else { return }
+        askArmed = false
+        askStatus = nil
+        isRanking = false
+        ask.cancel()
+        refresh()
+    }
+
+    /// The model is sent pinned entries first, then the newest unpinned ones,
+    /// each clipped to a few lines.
+    private func askCandidates() -> [(id: String, text: String)] {
+        let rows = store.rows
+        let ordered = rows.filter { $0.entry.pinned }
+            + rows.filter { !$0.entry.pinned }
+        return ordered.prefix(Self.maxAskCandidates).map { row in
+            let flattened = row.text
+                .prefix(Self.askCandidateLength)
+                .split(whereSeparator: \.isWhitespace)
+                .joined(separator: " ")
+            return (row.id, flattened.isEmpty ? String(row.text.prefix(Self.askCandidateLength)) : flattened)
+        }
+    }
+
+    private func runAsk(immediate: Bool) {
+        pendingFilter?.cancel()
+        pendingFilter = nil
+
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard askArmed, !trimmed.isEmpty else {
+            refresh()
+            return
+        }
+
+        if case .unavailable(let reason) = SemanticRanker.availability {
+            ask.cancel()
+            askStatus = String(format: L("FM unavailable — filtering (%@)"), reason)
+            entries = substringMatches(trimmed)
+            settleSelection()
+            return
+        }
+
+        let candidates = askCandidates()
+        guard !candidates.isEmpty else {
+            ask.cancel()
+            askStatus = nil
+            entries = []
+            settleSelection()
+            return
+        }
+
+        askStatus = nil
+        ask.submit(
+            prompt: trimmed,
+            ids: candidates.map(\.id),
+            texts: candidates.map(\.text),
+            immediate: immediate
+        )
+    }
+
+    private func applyRanked(prompt: String, ids: [String]) {
+        // A result for an older prompt must not flash over the newer one the
+        // user is still typing.
+        guard prompt == query.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+        let byID = Dictionary(
+            store.rows.map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        entries = ids.compactMap { byID[$0] }
+        askStatus = nil
+        settleSelection()
+    }
+
+    private func applyAskFailure(prompt: String, error: Error) {
+        guard prompt == query.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+        // Any model failure falls back to the plain byte filter: the search box
+        // must never stop showing entries.
+        askStatus = String(format: L("FM failed — filtering (%@)"), error.localizedDescription)
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            entries = store.rows
+        } else {
+            entries = substringMatches(trimmed)
+        }
+        settleSelection()
     }
 
     /// A keystroke only schedules the work; clearing the field is immediate.
@@ -95,6 +261,13 @@ final class CopiesPanelModel: ObservableObject {
 
         guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             refresh()
+            return
+        }
+
+        if askArmed {
+            // AskSession owns the longer typing debounce and the single-flight
+            // coalescing; the byte filter keeps its short one below.
+            runAsk(immediate: false)
             return
         }
 
@@ -194,6 +367,20 @@ final class CopiesPanelModel: ObservableObject {
         refresh()
     }
 
+    func togglePinSelected() {
+        flushPendingFilter()
+        guard let selected else {
+            NSSound.beep()
+            return
+        }
+        store.setPinned(text: selected.text, pinned: !selected.pinned)
+    }
+
+    func togglePin(_ entry: CopyRow) {
+        store.setPinned(text: entry.text, pinned: !entry.pinned)
+    }
+
+    /// Clears everything except pinned entries.
     func clearAll() {
         store.clear()
         refresh()

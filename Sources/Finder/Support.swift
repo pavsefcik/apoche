@@ -97,18 +97,45 @@ struct SearchField: View {
     @Binding var text: String
     var focus: FocusState<Bool>.Binding
     var onSubmit: (() -> Void)? = nil
+    /// ⌘F armed Foundation Models ranking: the field shows an Ask chip and an
+    /// accent border so the mode is visible before a single key is typed.
+    var armed: Bool = false
+    /// Short note from the face model (FM unavailable / failed / ranking).
+    var status: String? = nil
 
     var body: some View {
         HStack(spacing: 7) {
-            Image(systemName: "magnifyingglass")
+            Image(systemName: armed ? "sparkles" : "magnifyingglass")
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(armed ? Color.accentColor : Color.secondary)
 
             TextField(placeholder, text: $text)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
                 .focused(focus)
                 .onSubmit { onSubmit?() }
+
+            if let status {
+                Text(status)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(status)
+            }
+
+            if armed {
+                Text(L("Ask AI"))
+                    .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Color.accentColor)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .background(
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .fill(Color.accentColor.opacity(0.16))
+                    )
+                    .help(L("Foundation Models ranking — ⌘F to disarm"))
+            }
 
             if !text.isEmpty {
                 Button {
@@ -131,7 +158,7 @@ struct SearchField: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                .strokeBorder(armed ? Color.accentColor.opacity(0.6) : Color.white.opacity(0.12), lineWidth: 1)
         )
     }
 }

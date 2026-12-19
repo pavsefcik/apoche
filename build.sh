@@ -23,6 +23,7 @@ echo "==> Compiling app"
 # shellcheck disable=SC2046
 swiftc -O -swift-version 5 -target "$TARGET" \
   -framework AppKit -framework SwiftUI -framework Carbon -framework ServiceManagement \
+  -framework FoundationModels \
   $(find Sources -name '*.swift') \
   -o "$APP/Contents/MacOS/Apoche"
 

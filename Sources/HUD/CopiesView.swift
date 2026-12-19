@@ -46,10 +46,12 @@ struct CopiesView: View {
     private var header: some View {
         HStack(spacing: 12) {
             SearchField(
-                placeholder: L("Filter copy history"),
+                placeholder: L(model.askArmed ? "Ask what you are looking for" : "Filter copy history"),
                 text: $model.query,
                 focus: $searchFocused,
-                onSubmit: model.copySelected
+                onSubmit: model.copySelected,
+                armed: model.askArmed,
+                status: model.isRanking ? L("Ranking…") : model.askStatus
             )
 
             Spacer(minLength: 0)
@@ -76,6 +78,7 @@ struct CopiesView: View {
                                     model.copySelected()
                                 },
                                 onDelete: { model.remove(entry) },
+                                onTogglePin: { model.togglePin(entry) },
                                 onBookmark: {
                                     model.select(entry)
                                     model.requestBookmark()
@@ -146,13 +149,33 @@ struct CopiesView: View {
             .buttonStyle(PanelButtonStyle())
             .help(L("Copy the selected item (\u{2318}C)"))
 
+            Button {
+                model.togglePinSelected()
+            } label: {
+                Label(model.selected?.pinned == true ? L("Unpin") : L("Pin"),
+                      systemImage: model.selected?.pinned == true ? "pin.slash" : "pin")
+            }
+            .disabled(model.selected == nil)
+            .buttonStyle(PanelButtonStyle())
+            .help(L("Keep the selected copy out of the cap and Clear All"))
+
             Button(L("Clear All")) {
                 model.clearAll()
             }
-            .disabled(model.entries.isEmpty)
+            .disabled(!model.hasUnpinned)
             .buttonStyle(PanelButtonStyle())
+            .help(L("Removes every copy except pinned ones"))
 
             Spacer(minLength: 0)
+
+            Button {
+                model.toggleAsk()
+                focusSearchField()
+            } label: {
+                HUDKeyHint(key: "F", label: L("Ask AI"), active: model.askArmed, modifiers: "\u{2318}")
+            }
+            .buttonStyle(.plain)
+            .help(L("Ask AI — rank these entries by a description (\u{2318}F)"))
         }
         .padding(.horizontal, 14)
         .frame(maxHeight: .infinity)
@@ -217,6 +240,7 @@ private struct CopyRowView: View, Equatable {
     let onClick: () -> Void
     let onCopy: () -> Void
     let onDelete: () -> Void
+    let onTogglePin: () -> Void
     let onBookmark: () -> Void
 
     @State private var hovered = false
@@ -268,8 +292,15 @@ private struct CopyRowView: View, Equatable {
 
             Spacer(minLength: 0)
 
-            // The leading slot is the shortcut now, so a copied colour shows
-            // its swatch in the margin, opposite the number.
+            // The leading slot is the shortcut now, so status markers sit in
+            // the margin, opposite the number.
+            if row.pinned {
+                Image(systemName: "pin.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .help(L("Pinned — exempt from the cap and Clear All"))
+            }
+
             if let color {
                 ColorSwatch(color: color)
             }
@@ -291,6 +322,8 @@ private struct CopyRowView: View, Equatable {
         )
         .contextMenu {
             Button(L("Copy")) { onCopy() }
+
+            Button(row.pinned ? L("Unpin") : L("Pin")) { onTogglePin() }
 
             // A copy that happens to be a path can become a bookmark, exactly
             // like one picked from the path history.
