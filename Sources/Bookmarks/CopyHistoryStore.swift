@@ -37,11 +37,9 @@ struct CopyEntry: Codable, Identifiable, Hashable {
 
 /// A stored copy plus everything the panel derives from it.
 ///
-/// The derivations are what used to make a long history slow: the filter folded
-/// and compared the full text on every keystroke, and every row rebuilt its
-/// preview from its entire 20 000-character allowance on every redraw. Each of
-/// them is now computed once, on first use, and kept. Nothing here is
-/// persisted — the file on disk stays `CopyEntry` only.
+/// Derivations are computed once, on first use, and kept so filtering and
+/// redrawing long histories stay fast. Nothing here is persisted — the file on
+/// disk stays `CopyEntry` only.
 @MainActor
 final class CopyRow: Identifiable {
     let entry: CopyEntry

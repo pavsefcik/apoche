@@ -1,8 +1,8 @@
 # Apoché
 
 A macOS menu-bar HUD for Archicad work: one `⌘⌥A` panel with every open window,
-running Archicad instances, bookmarks, path history and copy history. New File
-lives in the HUD under `⌘N`. There is one panel, no Dock icon and no popovers.
+running Archicad instances, saved paths and copy history. New File lives in the
+HUD under `⌘N`. One panel, no Dock icon, no popovers.
 
 `SPEC.md` is the source of truth for behaviour and layout.
 
@@ -39,188 +39,149 @@ once more, because the app is signed by a new identity.
 | Key | Action |
 | --- | --- |
 | `⌘⌥A` | open / close the HUD (global) |
-| typing | filters the current face straight away — the search field is focused on open, so bare letters, digits and space are always text |
-| `⌘A` `⌘B` `⌘H` | Apps · Bookmarks (unified saved paths) · Copy History (`⌘C` always copies the selected row on Bookmarks and Copy History) |
-| `⇥` / `⇧⇥`, `←` `→` | the same faces; `← →` move the caret while the filter has text |
-| `↑` `↓` | move selection (the `Move` cap in the footer) |
+| typing | filters the current face straight away — the search field is focused on open, so bare letters, digits and space are text |
+| `⌘A` `⌘B` `⌘H` | Apps · Bookmarks · Copy History |
+| `⇥` / `⇧⇥`, `←` `→` | cycle faces; `← →` move the caret while the filter has text |
+| `↑` `↓` | move selection |
 | `↩` | open / switch / commit |
 | `⌥↩` | open in the other container (new window ↔ new tab) |
-| `⌘S` | `Save from Finder` on Bookmarks — creates a pinned bookmark; on Copy History `Add as Bookmark` (first in the action bar) saves the selected path as a pinned bookmark when applicable |
+| `⌘C` | copy the selected row on Bookmarks and Copy History |
+| `⌘S` | `Save from Finder` on Bookmarks (creates a pinned bookmark); `Add as Bookmark` on Copy History when the copy is a path |
 | `⌘P` | pin / unpin the selected row on Bookmarks and Copy History |
-| `⌘D` | add/edit description on both list faces: bookmark editor focused on description on Bookmarks; copy editor (copied text + description) on Copy History |
+| `⌘D` | add / edit description: bookmark editor (focused on description) on Bookmarks; copy editor (copied text + description) on Copy History |
 | `⌘⌫` | delete the selected row immediately on Bookmarks and Copy History (explicit delete removes pinned too) |
-| `⌘F` | **Ask AI** — the action-bar button on Bookmarks and Copy History arms Foundation Models ranking in the search box; the prompt selects entries, never writes text; press again, `esc`, or `⌫` on an empty field to disarm |
-| `⌘↩` | save in the bookmark editor (Tab / ⇧Tab cycle Path → Title → Description → Path) |
-| row pin | at the fixed right edge of each row on both list faces; on hover the pin/unpin button shows — keeps the entry out of the cap and Clear All, and in its position when re-copied |
-| Add/Edit description | action-bar button on both list faces (`⌘D`); on Copy History the note is shown in the row, searchable, kept on re-copy |
-| `⌘1`–`⌘9` | pick row n and open it — rows are numbered, and the number follows filter and sort |
-| `⌘N` | New File — asks for the format, then creates it in Finder's insertion folder and reveals it |
-| `⌘M` | Merge All Finders |
+| `⌘F` | **Ask AI** — arms Foundation Models ranking in the search box; press again, `esc`, or `⌫` on an empty field to disarm |
+| `⌘↩` | save in the bookmark / copy editor; Tab / ⇧Tab cycle fields |
+| `⌘1`–`⌘9` | pick row n and open it — the number follows filter and sort |
+| `⌘N` | New File — choose a format, create it in Finder's insertion folder and reveal it |
+| `⌘M` | Merge All Finder Windows |
 | `⌘R` | reload the window list (Apps face only; the list faces track their stores live) |
 | `⌘,` | Settings |
-| `⌫` | deletes a character; an empty field consumes the key |
-| `esc` | cancel editor, end delete mode, disarm ask mode, clear search, then close |
-| `⌫` | deletes a character; an empty field disarms ask mode, else consumes the key |
-| `⌥⌘C` | Finder's Copy as Pathname — listed for reference, Apoché does not register or run it |
-| `⇧⌘G` | Finder's Go to Folder — likewise Finder's own (no longer listed in the HUD) |
+| `⌫` | delete a character; an empty field disarms Ask AI or consumes the key |
+| `esc` | cancel editor, disarm Ask AI, clear search, then close |
+| `⌥⌘C` | Finder's Copy as Pathname — listed in the footer, not run by the HUD |
+| `⇧⌘G` | Finder's Go to Folder — likewise Finder's own |
 
-**There is no search-arming leader any more.** The panel opens with the search
-field focused on every face, so typing filters immediately and `space` is just a
-space. Every HUD command carries `⌘`, which keeps bare keys free for text.
-
-`⌘⌥A` is the HUD hot key and the only global combination Apoché
-registers. `⌥⌘C` and `⇧⌘G` are Finder's own; the footer lists them so you can
-find them, and the HUD swallows them while it is open (silently — pressing them
-in the panel does nothing, and you press them in Finder once it closes).
+`⌘⌥A` is the only global shortcut Apoché registers. Every HUD command carries
+`⌘`, so bare keys type into the search field.
 
 ## Permissions
 
 A fresh bundle id means a fresh TCC identity, so everything is granted once to
-the installed app. The first-launch window and Settings show live status and
-deep-link to the exact System Settings panes:
+the installed app. Onboarding and Settings show live status and deep-link to the
+exact System Settings panes:
 
 | Permission | Why | Required |
 | --- | --- | --- |
 | Accessibility (26) · Device Control & Data Access (27.0–27.2) · System & App Protection Override (27.3+) | `⌘⌥A`, window titles, Finder selection and Finder commands | yes |
 | Screen Recording | Project names for Archicad instances on other Spaces | optional |
-| Automation → Finder | Reads the Finder selection so Add Bookmark can prefill it | optional; the row's **Connect Finder** button asks macOS for it |
+| Automation → Finder | Reads the Finder selection so Save from Finder can prefill it | optional; **Connect Finder** asks macOS for it |
 | Launch at Login | Start Apoché at login (`SMAppService`) | optional |
 
-Accessibility is the only gate for the onboarding window's Continue button.
-Onboarding is reachable later from Settings (**Show Onboarding…**).
+Accessibility is the only gate for the onboarding Continue button. Onboarding is
+reachable later from Settings (**Show Onboarding…**).
 
-One binary serves every version: the pane is renamed at runtime by
-`PermissionCatalog`, because the TCC service and the AX APIs never changed. The
-same `?Privacy_Accessibility` deep link works on 26 and on 27.3 (measured); on
-27.3 the scoped "Apps…" sub-pane is `?Privacy_AccessibilityApps`. If
-macOS granted that permission to only some apps (a macOS 27.3 "Apps…" choice),
-the row reads **Limited** and names the apps that are out of reach, instead of
-claiming a grant that Finder or Archicad will refuse.
+The Accessibility pane is renamed at runtime by `PermissionCatalog`. The same
+`?Privacy_Accessibility` deep link works on 26 and 27.3; on 27.3 the scoped
+"Apps…" sub-pane is `?Privacy_AccessibilityApps`. When macOS grants that
+permission to only some apps, the row reads **Limited** and names the apps out of
+reach.
 
-Automation → Finder is the only permission whose System Settings entry does not
-exist until the app asks — macOS creates it when the consent sheet is answered,
-and a denial is final until `tccutil reset AppleEvents com.pavel.apoche`. Hence
-the **Connect Finder** button, and hence no prompt on a timer or from
+Automation → Finder only appears in System Settings after the app asks; a denial
+is final until `tccutil reset AppleEvents com.pavel.apoche`. That is why the
+**Connect Finder** button exists and no prompt fires on a timer or from
 `--selftest`.
 
 ## Data folder
 
-Everything lives in `~/Library/Application Support/Apoché/`: `bookmarks.json`
-(saved paths: bookmarks + copied paths) and `copy-history.json`.
+`~/Library/Application Support/Apoché/` holds `bookmarks.json` (saved paths:
+bookmarks + copied paths) and `copy-history.json`. Use **Reveal Data Folder (for
+Export/Import)** in Settings to get there.
 
-Retention is by count only — entries do not expire with age. Bookmarks keeps
-250 unpinned paths (pinned and hand-added bookmarks are exempt, so there is no
-limit on pinned/saved paths) and Copy History 200 entries, newest first (copies
-over 20 000 characters are not recorded). Pinned entries are exempt from the cap
-and from Clear All, and keep their position when the same text or path is copied
-again, so things you need months later stay put.
-Back up by copying the folder out, restore by copying the files back in —
-**Reveal Data Folder (for Export/Import)** in Settings opens it.
+- Bookmarks keeps 250 unpinned paths; pinned entries and hand-added bookmarks are
+  exempt.
+- Copy History keeps 200 unpinned copies; copies over 20 000 characters are not
+  recorded.
+- Entries do not expire by age. Pinned entries are exempt from the cap and from
+  Clear All Unpinned, and keep their position when the same text or path is
+  copied again.
+- Pinned copies get a relevance/time boost that decays with disuse (14-day
+  half-life); pinning or copying from the HUD refreshes it.
 
 ## Test hooks
 
 ```sh
 build/Apoché.app/Contents/MacOS/Apoche --version        # Apoché 0.201.0-rc5 (9)
 build/Apoché.app/Contents/MacOS/Apoche --selftest       # bundle, signature, data, HUD,
-                                                        # hotkey, onboarding/permissions, data, versions
+                                                        # permissions, focus, shortcuts, versions
 build/Apoché.app/Contents/MacOS/Apoche --list           # running Archicad instances
 build/Apoché.app/Contents/MacOS/Apoche --show apps --demo-rows 3
 build/Apoché.app/Contents/MacOS/Apoche --show bookmarks --query err
 build/Apoché.app/Contents/MacOS/Apoche --show bookmarks --press down,down,s
 build/Apoché.app/Contents/MacOS/Apoche --no-onboarding  # with --show/open: skip first-run window
+build/Apoché.app/Contents/MacOS/Apoche --ask-probe "Vater"
 build/Apoché.app/Contents/MacOS/Apoche --quit
 ```
 
-`--query <text>` and `--press <tokens>` are QA hooks for scripted layout and
-key-policy checks (`cmd-a cmd-b cmd-n esc return up down`, `opt-b`) on machines
-where synthetic OS keyboard events are not permitted. They drive the same models
-and key handler the app uses.
-
-`--reset-onboarding` clears `apoche.onboarded` so the next launch shows the
-first-run window again (QA only; combine with `--selftest` to check the pending
-state in the same run). It is the only hook that writes user defaults.
-
-`--demo-rows` renders synthetic instances for layout QA on machines without
-Archicad; the usual `--show <mode>` keeps the app running with the HUD open.
+`--query <text>` and `--press <tokens>` drive the same models and key handler
+the app uses. `--reset-onboarding` clears `apoche.onboarded` so the next launch
+shows the first-run window again. `--ask-probe "<prompt>"` runs the Ask AI
+pipeline against `copy-history.json` and prints indices only.
 
 ## Faces
 
-- **Apps** — every open window, frontmost first, with Archicad's instances (project,
-  workspace, PID, RAM) pinned on top. App icon per row, RAM per app, search by app
-  or window name.
-- **Bookmarks** — the unified saved-path list: every copied path appears
-  automatically (unpinned, cap 250) alongside hand-added bookmarks (pinned).
-  Search or `⌘F` ask, sort **Recently Added** (default) · Relevance · Name,
-  `⌘C` copy, `⌘D` add/edit description (bookmark editor focused on description;
-  its `Save` / `Add Bookmark` button shows `⌘↩`, which also saves; Tab wraps
-  fields), `⌘P` pin, `⌘⌫` delete, `⌘S` Save from Finder, `↩` open (same
-  window/tab behaviour, ⌥↩ for the other container as bookmarks always had).
-  Right-click repeats the relevant actions with native right-aligned shortcuts
-  (Open, Show in Finder, Open in Browser, Copy, Add/Edit description, Pin/Unpin,
-  Delete).
-- **Copy History** — filter or `⌘F` ask, sort **Recently Added** (default) ·
-  Relevance · Name, colour/NCS/RAL swatches, `⌘S` **Add as Bookmark** (first in
-  the action bar; when the copy is a path, saves a pinned bookmark), `⌘C` copy,
-  `⌘D` Add/Edit description (opens the copy editor: edit the copied text *and*
-  its description, `⌘↩` save, Tab switches fields), hover-row pin (`⌘P`),
-  Delete (`⌘⌫`). Right-click repeats Open/Show in Finder/Open in Browser (when
-  applicable), Copy, Add/Edit description, Add as Bookmark, Pin/Unpin, Delete
-  with native right-aligned shortcuts. Clear All Unpinned lives in Settings
-  only; pinned copies get a boost that decays when unused (14-day half-life).
-  Colours are searchable without the model: a swatch answers to its notation
-  (`#FF0000`, `RAL 3000`, `NCS S …`), its CSS name (`red`), the other
-  representations (`rgb(…)`, `hsl(…)`), the nearest CSS name and the nearest RAL
-  swatch, plus the words `color` / `colour` / `swatch`.
+- **Apps** — every open window, frontmost first, with Archicad's instances
+  (project, workspace, PID, RAM) pinned on top. App icon per row, RAM per app,
+  search by app or window name.
+- **Bookmarks** — every copied path appears automatically (unpinned, capped at
+  250) alongside hand-added bookmarks (pinned, unbounded). Sort **Recently
+  Added** · **Relevance** · **Name**. Action bar: `⌘S` Save from Finder, `⌘C`
+  Copy, `⌘D` Add/Edit description, `⌘⌫` Delete, `⌘F` Ask AI. Hover row right
+  edge: pin/unpin. Right-click: Open, Show in Finder, Open in Browser, Copy,
+  Add/Edit description, Pin/Unpin, Delete with native right-aligned shortcuts.
+  Bookmark editor: Path, Title, Description, pin toggle in the top-right corner,
+  `⌘↩` save, Tab wraps Path → Title → Description → Path.
+- **Copy History** — copied text with colour/NCS/RAL swatches and searchable
+  colour names/notations; sort **Recently Added** · **Relevance** · **Name**.
+  Action bar: `⌘S` Add as Bookmark (path-like copies), `⌘C` Copy, `⌘D`
+  Add/Edit description, `⌘⌫` Delete, `⌘F` Ask AI. Hover row right edge:
+  pin/unpin. Right-click: Open, Show in Finder, Open in Browser, Copy,
+  Add/Edit description, Add as Bookmark, Pin/Unpin, Delete with native
+  right-aligned shortcuts. Copy editor: edit the copied text and its
+  description, pin toggle in the top-right corner, `⌘↩` save, Tab switches
+  fields.
 
-`⌘F` (the **Ask AI** button, right side of the action bar, where `⌘R Reload`
-sits on the Apps face) arms the search box for Apple's on-device Foundation
-Models model on both list faces (Bookmarks, Copy History):
-typing a description shows the saved entries that best fit, in rank order. The
-model only returns entry numbers — it never writes answers into the list. When
-the model is unavailable (Apple Intelligence off, unsupported device or
-language) the field says so and falls back to the plain byte filter. Requests
-wait 0.8 s after the last keystroke, run one at a time with a fresh session each
-time, and coalesce intermediate prompts, so fast typing cannot trigger
-"too many requests".
+Sorting **Relevance** scores query words against title (1.0), description (0.8)
+and body (0.55) with exact/prefix/word-boundary/substring tiers plus a
+whole-phrase bonus (bookmarks also weight the path basename and use fuzzy
+word matches). Pinned rows get a decaying boost while fresh.
 
-Recall does not depend on the model alone: literal matches for the prompt's
-words are searched over the full entry text (any age, any length) and are always
-shown; candidates carry a snippet around the matching part instead of a fixed
-prefix; and when nothing matches literally — e.g. a German prompt like `Vater`
-against English copies — the model first translates the query into English
-keywords (`father`), which are then matched the same deterministic way before the
-model ranks the shortlist. `--ask-probe "<prompt>"` runs this exact pipeline
-against `copy-history.json` and prints indices only, for diagnosing "why wasn't
-it found".
+### Ask AI (`⌘F`)
 
-`⌘S` opens the inline bookmark editor with the face-appropriate prefill; saving
-returns to the Bookmarks list with the new row selected and the search field
-focused. Escape steps back one level (editor → delete mode → filter → panel).
-`⌘N` creates a file in Finder's folder from any face: it asks for Markdown,
-plain text, rich text or CSV first.
+Arms the search box for Apple's on-device Foundation Models model on both list
+faces. The prompt selects and orders existing entries; the model returns only
+entry numbers, never text answers. When the model is unavailable, the field says
+so and falls back to plain filtering.
+
+Recall is hybrid: literal matches are searched over full entries and always
+shown; candidates keep a snippet around the match; if nothing matches literally
+the model translates the query into English keywords first, then those keywords
+are matched across the whole collection before ranking. Requests wait 0.8 s
+after the last keystroke, run one at a time with a fresh session, coalesce
+intermediate prompts, and retry once before falling back.
 
 ## Settings
 
-`Settings…` in the menu-bar menu and the HUD gear open the same window:
-
-- **Shortcuts** — record `⌘⌥A`; refuses Copy Path's combination and any
-  combination another app already owns. **Search in ArchiCAD** has an on/off
-  switch and its own key recorder (default `⌘K` → `⌥⌘⇧S`); it is greyed out
-  when Archicad is not installed.
-- **Opening** — New window / New tab for folders opened from Bookmarks (saved
-  paths and copied paths alike), on the right of its label; tabs need
-  Accessibility.
-- **Bookmarks** — saved paths and copies, each row showing total, pinned and
-  unpinned counts with a **Clear All Unpinned** button; pinned entries are never
-  removed. No Manage row.
-- **About** — version, "Created by Pavel Šefčík" with a link to
-  pavelsefcik.com.
-
-Permission rows are one line each: name, status and the button that fixes it —
-no explanatory paragraphs.
+- **Shortcuts** — record the HUD hot key; refuses Copy Path's combination and
+  combinations owned by other apps. **Search in ArchiCAD** has an on/off switch
+  and its own recorder (default `⌘K` → `⌥⌘⇧S`).
+- **Opening** — New window / New tab for folders opened from Bookmarks; tabs
+  need Accessibility.
+- **Bookmarks** — saved paths and copies, each showing total, pinned and
+  unpinned counts with **Clear All Unpinned** (pinned entries stay).
 - **Permissions** — the same live rows as onboarding.
-- **About** — app icon, `Apoché 0.201.0-rc3 (6)`, bundle id and
-  **Reveal Data Folder (for Export/Import)**.
+- **About** — version, "Created by Pavel Šefčík", pavelsefcik.com and **Reveal
+  Data Folder (for Export/Import)**.
 
 ## Layout
 

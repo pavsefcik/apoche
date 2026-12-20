@@ -127,7 +127,7 @@ struct SettingsView: View {
                         NSWorkspace.shared.activateFileViewerSelecting([AppDelegate.dataDirectoryURL()])
                     }
                     .controlSize(.small)
-                    .help("Copy the folder out to back up; copy the files back in to restore.")
+                    .help("Copy the data files out to export; copy them back in to restore.")
                 }
             }
         }

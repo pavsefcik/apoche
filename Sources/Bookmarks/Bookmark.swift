@@ -13,8 +13,7 @@ struct Bookmark: Codable, Identifiable, Hashable {
     var lastOpenedAt: Date?
     var openCount: Int
     var pinned: Bool
-    /// When the path was last copied or saved. Optional because files written
-    /// before Bookmarks absorbed Path History have no date.
+    /// When the path was last copied or saved.
     var date: Date?
 
     var id: String { path }

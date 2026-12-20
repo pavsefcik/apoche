@@ -6,7 +6,7 @@ import Foundation
 /// the newest prompt always wins, a running request finishes (or is superseded)
 /// before the next one starts, and intermediate prompts typed while the model
 /// is busy are coalesced into one pending request instead of queued up as
-/// separate model calls. That is what used to produce "too many requests".
+/// separate model calls, keeping requests within the model's limits.
 ///
 /// Timing: typing waits `debounceDelay` (0.8 s) after the last keystroke before
 /// a request is sent, so a sentence can be finished in peace. A failed request

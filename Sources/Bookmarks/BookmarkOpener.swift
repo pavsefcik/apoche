@@ -1,6 +1,6 @@
 import AppKit
 
-/// Where a folder opened from a bookmark or from the copied-path history goes.
+/// Where a folder opened from Bookmarks goes.
 /// URLs are unaffected: the browser decides what a new page means.
 enum OpenMode: String, CaseIterable, Identifiable {
     case newWindow

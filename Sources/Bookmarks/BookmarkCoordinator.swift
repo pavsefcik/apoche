@@ -14,16 +14,15 @@ final class BookmarkCoordinator {
     private init() {}
 
     /// The last path the user picked in Finder or copied anywhere.
-    /// "Add Bookmark…" from the menu bar has no Finder context of its own, so it
-    /// prefills this instead of guessing from the clipboard, which is usually
-    /// text from somewhere else entirely.
+    /// "Save from Finder" from the menu bar has no Finder context of its own, so
+    /// it prefills this instead of guessing from the clipboard.
     private static let lastPathKey = "lastPickedPath"
 
     private(set) var lastPickedPath: String? = UserDefaults.standard.string(forKey: BookmarkCoordinator.lastPathKey) {
         didSet { UserDefaults.standard.set(lastPickedPath, forKey: BookmarkCoordinator.lastPathKey) }
     }
 
-    /// Remember the most recent path, for the next "Add Bookmark…".
+    /// Remember the most recent path, for the next Save from Finder.
     func rememberLastPath(_ paths: [String]) {
         guard let first = paths.compactMap(Bookmark.normalizedPath).first else { return }
         lastPickedPath = first
@@ -62,8 +61,7 @@ final class BookmarkCoordinator {
     /// What a new bookmark should start with when the caller has no path of
     /// its own (the panel’s + Add button).
     ///
-    /// Like the Finder context menu’s “Add as Bookmark”, this offers what is
-    /// selected in Finder — or, when nothing is selected, the folder or server
+    /// Offers what is selected in Finder — or, when nothing is selected, the folder or server
     /// its front window is showing — but only when the user is actually
     /// working in Finder (see `finderLocation`). Otherwise the last path Alt
     /// Right saw and then the clipboard are used.
@@ -107,8 +105,8 @@ final class BookmarkCoordinator {
 
     /// What the editor should start with when no path was handed over.
     ///
-    /// The menu-bar item, the Add Bookmark hot key and the panel’s + Add all
-    /// ask Finder what is selected right now, provided the user came from
+    /// The menu-bar item, the hot key and the action-bar button all ask
+    /// Finder what is selected right now, provided the user came from
     /// Finder; that is the folder or file they just chose. If Finder has no
     /// usable path (a server browser window, for example), the field stays
     /// empty rather than falling back to a path from an unrelated folder.
@@ -119,7 +117,7 @@ final class BookmarkCoordinator {
         context: NSRunningApplication?
     ) -> String {
         // A caller that has its own context (the status-item menu) passes it;
-        // otherwise the frontmost app is the context (the Add Bookmark hot key).
+        // otherwise the frontmost app is the context (the hot key).
         let app = context ?? NSWorkspace.shared.frontmostApplication
         if useFinderSelection, let location = finderLocation(when: app) {
             if let path = location.path {
@@ -165,9 +163,8 @@ final class BookmarkCoordinator {
         bookmarks.record(paths: paths)
     }
 
-    /// The Finder extension sends Add Bookmark twice (notification + URL) so
-    /// it works whether the app is running or has to be launched. Ignore the
-    /// duplicate.
+    /// Ignore the duplicate Add Bookmark delivery (notification + URL) so a
+    /// single action never saves twice.
     private var lastAdd: (paths: [String], date: Date)?
 
     /// Handles paths sent from the Finder extension.
@@ -301,7 +298,7 @@ final class BookmarkCoordinator {
 /// Records what the clipboard holds: every text copy goes to the copy history,
 /// and paths copied outside Apoché — above all Finder's own ⌥⌘C (*Copy as
 /// Pathname*), which the Finder Sync extension never sees because it is a
-/// Finder command, not one of ours — also go to the path history.
+/// Finder command, not one of ours — also go to Bookmarks.
 ///
 /// There is no pasteboard-change notification, so this polls `changeCount` about
 /// once a second (no disk, no network). Text marked concealed or transient by
@@ -366,7 +363,7 @@ final class PasteboardWatcher {
 
         let normalized = lines.compactMap(Bookmark.normalizedPath)
         // Every line has to be a path: "hello world" or a snippet of code must
-        // not end up in the copied-path history.
+        // not end up in the saved paths.
         guard normalized.count == lines.count else { return }
 
         BookmarkCoordinator.shared.recordHistory(paths: normalized)
