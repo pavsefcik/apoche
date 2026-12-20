@@ -12,8 +12,6 @@ Foundation Models. One `⌘⌥A` panel, no Dock icon, no popovers.
 <p align="center">
   <img src="docs/screenshots/bookmarks.png" width="420" alt="Bookmarks — saved paths, descriptions and pinned items">
   <img src="docs/screenshots/copy-history.png" width="420" alt="Copy History — colours, swatches and notes">
-</p>
-<p align="center">
   <img src="docs/screenshots/apps.png" width="420" alt="Apps — every open window with Archicad instances">
 </p>
 
