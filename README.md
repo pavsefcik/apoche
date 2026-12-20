@@ -106,19 +106,7 @@ the **Connect Finder** button, and hence no prompt on a timer or from
 ## Data folder
 
 Everything lives in `~/Library/Application Support/Apoché/`: `bookmarks.json`
-(unified Bookmarks + former Path History) and `copy-history.json`. Older builds
-called the path history `history.json`; on launch it is renamed once to
-`path-history.json`.
-
-**rc5 merge:** on first launch, legacy `bookmarks.json` and `path-history.json`
-are merged into the unified `bookmarks.json`; `path-history.json` is left in
-place untouched. An rc5 `saved-paths.json` from the earlier build is simply
-renamed to `bookmarks.json`. No backup copies are written. The obsolete
-`shortcuts.json` is removed. Old `history.json` is still first renamed to
-`path-history.json`. Existing bookmarks stay pinned; copied paths join
-unpinned (duplicate paths merge, keeping the bookmark's title/use history and
-filling an empty description from history). If a legacy file cannot be read the
-migration writes nothing and retries next launch.
+(saved paths: bookmarks + copied paths) and `copy-history.json`.
 
 Retention is by count only — entries do not expire with age. Bookmarks keeps
 250 unpinned paths (pinned and hand-added bookmarks are exempt, so there is no

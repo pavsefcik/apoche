@@ -37,27 +37,6 @@ struct Bookmark: Codable, Identifiable, Hashable {
         self.date = date
     }
 
-    private enum CodingKeys: String, CodingKey {
-        case path
-        case title
-        case description
-        case lastOpenedAt
-        case openCount
-        case pinned
-        case date
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        path = try container.decode(String.self, forKey: .path)
-        title = try container.decode(String.self, forKey: .title)
-        description = try container.decodeIfPresent(String.self, forKey: .description) ?? ""
-        lastOpenedAt = try container.decodeIfPresent(Date.self, forKey: .lastOpenedAt)
-        openCount = try container.decodeIfPresent(Int.self, forKey: .openCount) ?? 0
-        pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
-        date = try container.decodeIfPresent(Date.self, forKey: .date)
-    }
-
     /// Normalizes user input into the form stored on disk. Returns nil for
     /// relative or malformed paths.
     ///

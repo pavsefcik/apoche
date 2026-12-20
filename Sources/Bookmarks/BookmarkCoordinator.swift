@@ -39,13 +39,6 @@ final class BookmarkCoordinator {
         hud?.show(mode: .bookmarks)
     }
 
-    /// Kept for the `open-history` URL entry point: path history now lives in
-    /// the unified Bookmarks face.
-    func showHistory() {
-        bookmarks.load()
-        hud?.show(mode: .bookmarks)
-    }
-
     func showCopyHistory() {
         copyHistory.load()
         hud?.show(mode: .copies)

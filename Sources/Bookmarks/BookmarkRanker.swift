@@ -46,8 +46,8 @@ enum BookmarkRanker {
                 compareTitles($0.title, $1.title) == .orderedAscending
             }
         case .recentlyAdded:
-            // Newest copy/save first; entries without a date (legacy
-            // bookmarks) fall back to their stored order at the end.
+            // Newest copy/save first; entries without a date fall back to
+            // their stored order at the end.
             return matches.enumerated().sorted { lhs, rhs in
                 let left = lhs.element.date ?? .distantPast
                 let right = rhs.element.date ?? .distantPast

@@ -7,10 +7,9 @@ struct CopyEntry: Codable, Identifiable, Hashable {
     var text: String
     var date: Date
     /// Pinned entries are exempt from the cap and from Clear All, and keep
-    /// their position when the same text is copied again. Older files have no
-    /// `pinned` key, so decoding it is optional and defaults to false.
+    /// their position when the same text is copied again.
     var pinned: Bool = false
-    /// Free-text note the user adds to a saved copy; optional on older files.
+    /// Free-text note the user adds to a saved copy.
     var description: String = ""
     /// When this copy was last used (copied from the HUD) or pinned. Drives the
     /// decaying boost pinned entries get: pinning or using it puts it on top,
@@ -29,19 +28,6 @@ struct CopyEntry: Codable, Identifiable, Hashable {
         self.pinned = pinned
         self.description = description
         self.lastUsedAt = lastUsedAt
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case text, date, pinned, description, lastUsedAt
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        text = try container.decode(String.self, forKey: .text)
-        date = try container.decode(Date.self, forKey: .date)
-        pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
-        description = try container.decodeIfPresent(String.self, forKey: .description) ?? ""
-        lastUsedAt = try container.decodeIfPresent(Date.self, forKey: .lastUsedAt)
     }
 
     /// The text *is* the identity: copying the same thing twice moves the

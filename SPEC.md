@@ -147,7 +147,6 @@ enum Mode: String, CaseIterable { case apps, bookmarks, copies } // letters A, B
 ```
 
 `lastMode` in `UserDefaults` key `apoche.hudMode`; restored on the next `⌘⌥A`.
-The first face used to be stored as `archicad`; that value is read back as `.apps`.
 The Apps face always exists, so no face can fall back to another.
 
 ### Keys
@@ -243,7 +242,7 @@ mixes every app, the icon is the fastest reading, and it never swaps away on hov
    `⌘F` ask, `⌘P` pin; pin/unpin sits in a fixed trailing slot with `⌘P` beside
    it on hover; right-click repeats relevant actions with native right-aligned
    shortcuts; no Clear All button (Settings only).
-3. **Bookmarks** — the merged saved-paths face (`BookmarkStore` +
+3. **Bookmarks** — the saved-paths face (`BookmarkStore` +
    `BookmarksPanelModel` + `BookmarksView`): auto-copied paths (unpinned, cap
    250) plus curated bookmarks (pinned, unbounded); search/`⌘F` ask,
    Recently Added (default) / Relevance / Name sort, `⌘C` copy, `⌘D`
@@ -416,14 +415,8 @@ extension used stay handled for compatibility, but nothing registers them.
 
 ## 9. Data folder
 
-`~/Library/Application Support/Apoché/` holds `bookmarks.json` (unified saved paths:
-bookmarks + copied paths) and `copy-history.json`. On launch, a legacy `history.json` is
-renamed to `path-history.json` once; then `SavedPathsMigration` removes obsolete
-`shortcuts.json`, renames an rc5 `saved-paths.json` to `bookmarks.json`, or otherwise
-merges legacy `bookmarks.json` and `path-history.json` into `bookmarks.json` once
-(`path-history.json` is left in place; no backup copies are written). Curated bookmarks migrate pinned and keep
-title/description/use counts; copied paths join unpinned (duplicates merge, bookmark fields
-win, empty description filled); a decode error writes nothing and retries next launch.
+`~/Library/Application Support/Apoché/` holds `bookmarks.json` (saved paths: bookmarks +
+copied paths) and `copy-history.json`.
 Retention is by count only (no age expiry): 250 unpinned saved paths, 200 unpinned copies
 (entries over 20 000 characters are rejected); pinned entries are exempt and unbounded.
 Export/import is copying the folder out and back in; Settings exposes it as
@@ -472,9 +465,9 @@ a permission line from a shell-spawned run.
 | --- | --- |
 | `--list` | print one line per running Archicad instance, exit 0 |
 | `--version` | print `Apoché 0.201.0-rc3 (6)`, exit 0 |
-| `--show <mode>` | launch, open the HUD in `apps\|bookmarks\|copies`, keep running (legacy `archicad` = `apps`, `paths` = `bookmarks`) |
+| `--show <mode>` | launch, open the HUD in `apps\|bookmarks\|copies`, keep running |
 | `--demo-rows <n>` | with `--show apps`: render `n` synthetic Archicad rows plus two app rows (layout QA only) |
-| `--selftest` | must be run via LaunchServices for truthful permission values (see §10). print `ok`/`FAIL` per check (bundle, signature, data dir, hotkey registered, onboarding flag, AX trust, permission-pane vocabulary per OS version, accessibility scope, Screen Recording preflight, Automation → Finder state mapping, Login Item, legacy history rename fixtures, update version ordering), exit non-zero on failure. Never prompts for a permission. |
+| `--selftest` | must be run via LaunchServices for truthful permission values (see §10). print `ok`/`FAIL` per check (bundle, signature, data dir, hotkey registered, onboarding flag, AX trust, permission-pane vocabulary per OS version, accessibility scope, Screen Recording preflight, Automation → Finder state mapping, Login Item, update version ordering), exit non-zero on failure. Never prompts for a permission. |
 | `--reset-onboarding` | QA hook: clear `apoche.onboarded` so the next launch shows the first-run window; combine with `--selftest` to check the pending state |
 | `--no-onboarding` | keep the first-run window out of `--show` / scripted launches |
 | `--quit` | terminate a running instance |

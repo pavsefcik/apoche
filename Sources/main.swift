@@ -124,16 +124,13 @@ func runSelfTest() -> Bool {
     check("hud panel", hud.panelIsConfigured(), "borderless nonactivating floating HUD panel")
 
     // The faces: the window list owns `⌘A`, the unified Bookmarks face `⌘B`,
-    // Copy History `⌘C`. `⌘P` is free for pinning; retired `paths` maps to
-    // Bookmarks.
+    // Copy History `⌘H`. `⌘P` is free for pinning.
     let modes = HUDModel.Mode.allCases
     check("faces",
           modes.map(\.rawValue) == ["apps", "bookmarks", "copies"]
             && modes.map(\.number) == [1, 2, 3]
             && modes.map(\.letter) == ["A", "B", "H"]
-            && HUDModel.Mode.apps.title == "Apps"
-            && HUDModel.Mode.stored("archicad") == .apps
-            && HUDModel.Mode.stored("paths") == .bookmarks,
+            && HUDModel.Mode.apps.title == "Apps",
           modes.map { "\($0.number) \($0.letter) \($0.title)" }.joined(separator: " · "))
 
     let combo = Settings.shared.launcher
@@ -211,42 +208,13 @@ func runSelfTest() -> Bool {
             && HotKeyValidation.conflict(for: freeCombo) == nil,
           "Copy Path \(HotKeyValidation.copyPathCombo.display) rejected · \(freeCombo.display) accepted")
 
-    // Data-folder migration: the path history moved from history.json to
-    // path-history.json. Throwaway fixtures, so the owner's real folder is
-    // never touched.
+    // Throwaway fixture root so the owner's real data folder is never touched.
     let fixtureRoot = FileManager.default.temporaryDirectory
         .appendingPathComponent("apoche-selftest-\(getpid())", isDirectory: true)
     try? FileManager.default.removeItem(at: fixtureRoot)
     try? FileManager.default.createDirectory(at: fixtureRoot, withIntermediateDirectories: true)
 
     do {
-        let folder = fixtureRoot.appendingPathComponent("rename", isDirectory: true)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let legacy = folder.appendingPathComponent("history.json")
-        let current = folder.appendingPathComponent("path-history.json")
-        try? Data("[]".utf8).write(to: legacy)
-        var notes: [String] = []
-        let moved = AppPaths.migrateLegacyHistoryFile(in: folder) { notes.append($0) }
-        let again = AppPaths.migrateLegacyHistoryFile(in: folder) { notes.append($0) }
-        check("legacy history rename",
-              moved && !again
-                && FileManager.default.fileExists(atPath: current.path)
-                && !FileManager.default.fileExists(atPath: legacy.path),
-              notes.joined(separator: "; "))
-
-        let both = fixtureRoot.appendingPathComponent("both", isDirectory: true)
-        try? FileManager.default.createDirectory(at: both, withIntermediateDirectories: true)
-        let legacyBoth = both.appendingPathComponent("history.json")
-        let currentBoth = both.appendingPathComponent("path-history.json")
-        try? Data("[\"old\"]".utf8).write(to: legacyBoth)
-        try? Data("[\"new\"]".utf8).write(to: currentBoth)
-        let movedBoth = AppPaths.migrateLegacyHistoryFile(in: both)
-        check("legacy history keeps current",
-              !movedBoth
-                && (try? Data(contentsOf: currentBoth)) == Data("[\"new\"]".utf8)
-                && FileManager.default.fileExists(atPath: legacyBoth.path),
-              "path-history.json left untouched")
-
         // Pins: exempt from the cap and from Clear All, and re-copying a pinned
         // entry refreshes its date without moving it.
         let pinFolder = fixtureRoot.appendingPathComponent("pins", isDirectory: true)
@@ -271,7 +239,7 @@ func runSelfTest() -> Bool {
 
         // Unified saved paths: auto-copied paths are unpinned and capped at
         // 250; pinned entries are exempt and keep their position on re-copy.
-        let savedStore = BookmarkStore(fileURL: pinFolder.appendingPathComponent("saved-paths.json"))
+        let savedStore = BookmarkStore(fileURL: pinFolder.appendingPathComponent("bookmarks.json"))
         savedStore.record(paths: ["/tmp/pinned-path"])
         savedStore.setPinned(true, path: "/tmp/pinned-path")
         for index in 0..<255 { savedStore.record(paths: ["/tmp/u\(index)"]) }
@@ -288,67 +256,9 @@ func runSelfTest() -> Bool {
                 && savedPinnedIndex != nil && savedPinnedIndex == savedPinnedAfter,
               "250 unpinned cap, pin exempt, kept position \(savedPinnedIndex.map(String.init) ?? "?")")
 
-        // Migration merges legacy bookmarks + path-history into bookmarks.json,
-        // pins curated bookmarks, dedupes, and removes the obsolete shortcuts.json.
-        let migFolder = fixtureRoot.appendingPathComponent("migrate", isDirectory: true)
-        try? FileManager.default.createDirectory(at: migFolder, withIntermediateDirectories: true)
-        try? Data("[{\"path\":\"/tmp/bm\",\"title\":\"BM\",\"description\":\"\",\"openCount\":2,\"pinned\":false}]".utf8)
-            .write(to: migFolder.appendingPathComponent("bookmarks.json"))
-        try? Data("[{\"path\":\"/tmp/h1\",\"date\":0,\"pinned\":false},{\"path\":\"/tmp/bm\",\"date\":0,\"pinned\":true,\"description\":\"from history\"},{\"path\":\"/tmp/h2\",\"date\":0,\"pinned\":true}]".utf8)
-            .write(to: migFolder.appendingPathComponent("path-history.json"))
-        try? Data("{}".utf8).write(to: migFolder.appendingPathComponent("shortcuts.json"))
-        var migrationNotes: [String] = []
-        let migrated = SavedPathsMigration.migrate(in: migFolder) { migrationNotes.append($0) }
-        let migratedAgain = SavedPathsMigration.migrate(in: migFolder)
-        let migratedStore = BookmarkStore(fileURL: migFolder.appendingPathComponent("bookmarks.json"))
-        migratedStore.load()
-        let bm = migratedStore.bookmarks.first { $0.path == "/tmp/bm" }
-        let h1 = migratedStore.bookmarks.first { $0.path == "/tmp/h1" }
-        let h2 = migratedStore.bookmarks.first { $0.path == "/tmp/h2" }
-        check("saved-paths migration",
-              migrated && !migratedAgain
-                && !FileManager.default.fileExists(atPath: migFolder.appendingPathComponent("shortcuts.json").path)
-                && migratedStore.bookmarks.count == 3
-                && bm?.pinned == true && bm?.description == "from history" && bm?.openCount == 2
-                && h1?.pinned == false && h2?.pinned == true,
-              migrationNotes.joined(separator: "; "))
-
-        // rc5 saved-paths.json is renamed to bookmarks.json without merging.
-        let renameFolder = fixtureRoot.appendingPathComponent("renamed", isDirectory: true)
-        try? FileManager.default.createDirectory(at: renameFolder, withIntermediateDirectories: true)
-        try? Data("[{\"path\":\"/tmp/unified\",\"title\":\"Unified\",\"date\":0,\"pinned\":false}]".utf8)
-            .write(to: renameFolder.appendingPathComponent("saved-paths.json"))
-        let renamed = SavedPathsMigration.migrate(in: renameFolder)
-        let renamedStore = BookmarkStore(fileURL: renameFolder.appendingPathComponent("bookmarks.json"))
-        renamedStore.load()
-        check("saved-paths renamed to bookmarks",
-              renamed && renamedStore.bookmarks.count == 1
-                && renamedStore.bookmarks.first?.path == "/tmp/unified"
-                && !FileManager.default.fileExists(atPath: renameFolder.appendingPathComponent("saved-paths.json").path),
-              "rc5 file moved to bookmarks.json intact")
-
         check("sort order",
               BookmarkSort.allCases.map(\.title) == ["Recently Added", "Relevance", "Name"],
               BookmarkSort.allCases.map(\.title).joined(separator: " · "))
-
-        // Old files without `pinned` still decode, defaulting to unpinned.
-        let legacyCopy = pinFolder.appendingPathComponent("legacy-copy.json")
-        try? Data("[{\"text\":\"legacy\",\"date\":0}]".utf8).write(to: legacyCopy)
-        let legacyCopyStore = CopyHistoryStore(fileURL: legacyCopy)
-        legacyCopyStore.load()
-        let legacySaved = pinFolder.appendingPathComponent("legacy-saved.json")
-        try? Data("[{\"path\":\"/tmp/legacy\",\"title\":\"Legacy\"}]".utf8).write(to: legacySaved)
-        let legacySavedStore = BookmarkStore(fileURL: legacySaved)
-        legacySavedStore.load()
-        check("legacy files without pinned decode",
-              legacyCopyStore.lastError == nil && legacyCopyStore.rows.count == 1
-                && legacyCopyStore.rows.first?.pinned == false
-                && legacyCopyStore.rows.first?.note == ""
-                && legacySavedStore.lastError == nil && legacySavedStore.bookmarks.count == 1
-                && legacySavedStore.bookmarks.first?.pinned == false
-                && legacySavedStore.bookmarks.first?.description == ""
-                && legacySavedStore.bookmarks.first?.date == nil,
-              "pinned/description/date default")
 
         // Descriptions: trimmed, persisted, kept when the same entry is copied
         // again, and searchable by the plain byte filter and ask mode.

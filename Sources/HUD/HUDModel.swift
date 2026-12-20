@@ -40,13 +40,8 @@ final class HUDModel: ObservableObject {
 
         var keyLabel: String { letter }
 
-        /// The first face used to be stored as `archicad`. Read that value back
-        /// as Apps instead of falling through to the default on upgrade. The
-        /// retired Path History face (`paths`) opens the unified Bookmarks face.
         static func stored(_ raw: String) -> Mode? {
-            if raw == "archicad" { return .apps }
-            if raw == "paths" { return .bookmarks }
-            return Mode(rawValue: raw)
+            Mode(rawValue: raw)
         }
     }
 

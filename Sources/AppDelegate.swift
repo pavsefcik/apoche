@@ -23,9 +23,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        AppPaths.migrateLegacyHistoryFile { Self.log("data: \($0)") }
-        SavedPathsMigration.migrate { Self.log("data: \($0)") }
-
         NSApp.setActivationPolicy(.accessory)
 
         hud.onShowSettings = { [weak self] in self?.openSettings() }
@@ -146,17 +143,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 BookmarkCoordinator.shared.rememberLastPath(paths)
             }
             BookmarkCoordinator.shared.showSearch()
-
-        case .openHistory:
-            if let paths = paths(from: url) {
-                BookmarkCoordinator.shared.rememberLastPath(paths)
-            }
-            BookmarkCoordinator.shared.showHistory()
-
-        case .recordHistory:
-            if let paths = paths(from: url) {
-                BookmarkCoordinator.shared.recordHistory(paths: paths)
-            }
 
         case .addBookmark:
             guard let paths = paths(from: url) else {
@@ -381,7 +367,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 /// Commands the Finder extension and the URL scheme can ask the app for.
 enum BookmarkCommand: String {
     case addBookmark = "add-bookmark"
-    case openHistory = "open-history"
     case searchBookmarks = "search-bookmarks"
-    case recordHistory = "record-history"
 }
