@@ -1,8 +1,9 @@
 # Apoché
 
-A macOS menu-bar HUD for Archicad work: one `⌘⌥A` panel with every open window,
-running Archicad instances, saved paths and copy history. New File lives in the
-HUD under `⌘N`. One panel, no Dock icon, no popovers.
+A macOS menu-bar command palette for the things you save and reuse: **bookmarks
+and saved paths**, **copy history** with descriptions and pinned items, **quick
+actions** like `⌘N` New File, and **Ask AI** powered by Apple's on-device
+Foundation Models. One `⌘⌥A` panel, no Dock icon, no popovers.
 
 `SPEC.md` is the source of truth for behaviour and layout.
 
