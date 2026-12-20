@@ -9,11 +9,11 @@ Foundation Models. One `⌘⌥A` panel, no Dock icon, no popovers.
 
 ## Preview
 
-<p align="center">
-  <img src="docs/screenshots/bookmarks.png" width="420" alt="Bookmarks — saved paths, descriptions and pinned items">
-  <img src="docs/screenshots/copy-history.png" width="420" alt="Copy History — colours, swatches and notes">
-  <img src="docs/screenshots/apps.png" width="420" alt="Apps — every open window with Archicad instances">
-</p>
+![Bookmarks — saved paths, descriptions and pinned items](docs/screenshots/bookmarks.png)
+
+![Copy History — colours, swatches and notes](docs/screenshots/copy-history.png)
+
+![Apps — every open window with Archicad instances](docs/screenshots/apps.png)
 
 ## Requirements
 
