@@ -84,7 +84,7 @@ func runSelfTest() -> Bool {
     let build = info["CFBundleVersion"] as? String ?? ""
 
     check("bundle id", bundleID == "com.pavel.apoche", bundleID)
-    check("version", version == "0.201.0-rc4" && build == "7", "\(version) (\(build))")
+    check("version", version == "0.201.0-rc5" && build == "9", "\(version) (\(build))")
 
     let bundlePath = Bundle.main.bundlePath
     let signature = runProcess("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundlePath])
@@ -106,16 +106,11 @@ func runSelfTest() -> Bool {
     let identityOK = identities.status == 0 && identities.output.contains("Apoche Local Signing")
     check("signing identity", identityOK, "Apoche Local Signing")
 
-    // The three list faces load their data files from disk.
+    // The two list faces load their data files from disk.
     let bookmarkStore = BookmarkStore()
     bookmarkStore.load()
-    check("bookmarks", bookmarkStore.lastError == nil,
+    check("saved paths", bookmarkStore.lastError == nil,
           "\(bookmarkStore.bookmarks.count) entries")
-
-    let pathStore = HistoryStore()
-    pathStore.load()
-    check("path history", pathStore.lastError == nil,
-          "\(pathStore.entries.count) entries")
 
     let copyStore = CopyHistoryStore()
     copyStore.load()
@@ -128,15 +123,17 @@ func runSelfTest() -> Bool {
     let hud = HUDController(demoRows: nil)
     check("hud panel", hud.panelIsConfigured(), "borderless nonactivating floating HUD panel")
 
-    // The faces: the window list always exists and owns `⌘A`; the other three
-    // keep their order for the footer and `⇥`/arrow cycling.
+    // The faces: the window list owns `⌘A`, the unified Bookmarks face `⌘B`,
+    // Copy History `⌘C`. `⌘P` is free for pinning; retired `paths` maps to
+    // Bookmarks.
     let modes = HUDModel.Mode.allCases
     check("faces",
-          modes.map(\.rawValue) == ["apps", "bookmarks", "paths", "copies"]
-            && modes.map(\.number) == [1, 2, 3, 4]
+          modes.map(\.rawValue) == ["apps", "bookmarks", "copies"]
+            && modes.map(\.number) == [1, 2, 3]
+            && modes.map(\.letter) == ["A", "B", "H"]
             && HUDModel.Mode.apps.title == "Apps"
-            && HUDModel.Mode.apps.letter == "A"
-            && HUDModel.Mode.stored("archicad") == .apps,
+            && HUDModel.Mode.stored("archicad") == .apps
+            && HUDModel.Mode.stored("paths") == .bookmarks,
           modes.map { "\($0.number) \($0.letter) \($0.title)" }.joined(separator: " · "))
 
     let combo = Settings.shared.launcher
@@ -272,34 +269,133 @@ func runSelfTest() -> Bool {
                 && pinnedDate != nil,
               "pin survived 205 clips and Clear All; position \(pinnedIndex.map(String.init) ?? "?")")
 
-        let pathStore = HistoryStore(fileURL: pinFolder.appendingPathComponent("path-history.json"))
-        pathStore.record(paths: ["/tmp/pinned-path"])
-        pathStore.setPinned(path: "/tmp/pinned-path", pinned: true)
-        for index in 0..<255 { pathStore.record(paths: ["/tmp/u\(index)"]) }
-        let pathPinnedIndex = pathStore.entries.firstIndex { $0.path == "/tmp/pinned-path" }
-        pathStore.clear()
-        check("path pin cap + clear",
-              pathStore.entries.count == 1
-                && pathStore.entries.first?.path == "/tmp/pinned-path"
-                && pathStore.entries.first?.pinned == true
-                && pathPinnedIndex != nil,
-              "pin survived 255 paths and Clear All")
+        // Unified saved paths: auto-copied paths are unpinned and capped at
+        // 250; pinned entries are exempt and keep their position on re-copy.
+        let savedStore = BookmarkStore(fileURL: pinFolder.appendingPathComponent("saved-paths.json"))
+        savedStore.record(paths: ["/tmp/pinned-path"])
+        savedStore.setPinned(true, path: "/tmp/pinned-path")
+        for index in 0..<255 { savedStore.record(paths: ["/tmp/u\(index)"]) }
+        let savedPinnedIndex = savedStore.bookmarks.firstIndex { $0.path == "/tmp/pinned-path" }
+        savedStore.record(paths: ["/tmp/pinned-path"])
+        let savedPinnedAfter = savedStore.bookmarks.firstIndex { $0.path == "/tmp/pinned-path" }
+        let unpinnedCount = savedStore.bookmarks.filter { !$0.pinned }.count
+        try? savedStore.clear()
+        check("saved path pin cap + clear",
+              unpinnedCount == BookmarkStore.maxUnpinned
+                && savedStore.bookmarks.count == 1
+                && savedStore.bookmarks.first?.path == "/tmp/pinned-path"
+                && savedStore.bookmarks.first?.pinned == true
+                && savedPinnedIndex != nil && savedPinnedIndex == savedPinnedAfter,
+              "250 unpinned cap, pin exempt, kept position \(savedPinnedIndex.map(String.init) ?? "?")")
+
+        // Migration merges legacy bookmarks + path-history into bookmarks.json,
+        // pins curated bookmarks, dedupes, and removes the obsolete shortcuts.json.
+        let migFolder = fixtureRoot.appendingPathComponent("migrate", isDirectory: true)
+        try? FileManager.default.createDirectory(at: migFolder, withIntermediateDirectories: true)
+        try? Data("[{\"path\":\"/tmp/bm\",\"title\":\"BM\",\"description\":\"\",\"openCount\":2,\"pinned\":false}]".utf8)
+            .write(to: migFolder.appendingPathComponent("bookmarks.json"))
+        try? Data("[{\"path\":\"/tmp/h1\",\"date\":0,\"pinned\":false},{\"path\":\"/tmp/bm\",\"date\":0,\"pinned\":true,\"description\":\"from history\"},{\"path\":\"/tmp/h2\",\"date\":0,\"pinned\":true}]".utf8)
+            .write(to: migFolder.appendingPathComponent("path-history.json"))
+        try? Data("{}".utf8).write(to: migFolder.appendingPathComponent("shortcuts.json"))
+        var migrationNotes: [String] = []
+        let migrated = SavedPathsMigration.migrate(in: migFolder) { migrationNotes.append($0) }
+        let migratedAgain = SavedPathsMigration.migrate(in: migFolder)
+        let migratedStore = BookmarkStore(fileURL: migFolder.appendingPathComponent("bookmarks.json"))
+        migratedStore.load()
+        let bm = migratedStore.bookmarks.first { $0.path == "/tmp/bm" }
+        let h1 = migratedStore.bookmarks.first { $0.path == "/tmp/h1" }
+        let h2 = migratedStore.bookmarks.first { $0.path == "/tmp/h2" }
+        check("saved-paths migration",
+              migrated && !migratedAgain
+                && !FileManager.default.fileExists(atPath: migFolder.appendingPathComponent("shortcuts.json").path)
+                && migratedStore.bookmarks.count == 3
+                && bm?.pinned == true && bm?.description == "from history" && bm?.openCount == 2
+                && h1?.pinned == false && h2?.pinned == true,
+              migrationNotes.joined(separator: "; "))
+
+        // rc5 saved-paths.json is renamed to bookmarks.json without merging.
+        let renameFolder = fixtureRoot.appendingPathComponent("renamed", isDirectory: true)
+        try? FileManager.default.createDirectory(at: renameFolder, withIntermediateDirectories: true)
+        try? Data("[{\"path\":\"/tmp/unified\",\"title\":\"Unified\",\"date\":0,\"pinned\":false}]".utf8)
+            .write(to: renameFolder.appendingPathComponent("saved-paths.json"))
+        let renamed = SavedPathsMigration.migrate(in: renameFolder)
+        let renamedStore = BookmarkStore(fileURL: renameFolder.appendingPathComponent("bookmarks.json"))
+        renamedStore.load()
+        check("saved-paths renamed to bookmarks",
+              renamed && renamedStore.bookmarks.count == 1
+                && renamedStore.bookmarks.first?.path == "/tmp/unified"
+                && !FileManager.default.fileExists(atPath: renameFolder.appendingPathComponent("saved-paths.json").path),
+              "rc5 file moved to bookmarks.json intact")
+
+        check("sort order",
+              BookmarkSort.allCases.map(\.title) == ["Recently Added", "Relevance", "Name"],
+              BookmarkSort.allCases.map(\.title).joined(separator: " · "))
 
         // Old files without `pinned` still decode, defaulting to unpinned.
         let legacyCopy = pinFolder.appendingPathComponent("legacy-copy.json")
         try? Data("[{\"text\":\"legacy\",\"date\":0}]".utf8).write(to: legacyCopy)
         let legacyCopyStore = CopyHistoryStore(fileURL: legacyCopy)
         legacyCopyStore.load()
-        let legacyPath = pinFolder.appendingPathComponent("legacy-path.json")
-        try? Data("[{\"path\":\"/tmp/legacy\",\"date\":0}]".utf8).write(to: legacyPath)
-        let legacyPathStore = HistoryStore(fileURL: legacyPath)
-        legacyPathStore.load()
+        let legacySaved = pinFolder.appendingPathComponent("legacy-saved.json")
+        try? Data("[{\"path\":\"/tmp/legacy\",\"title\":\"Legacy\"}]".utf8).write(to: legacySaved)
+        let legacySavedStore = BookmarkStore(fileURL: legacySaved)
+        legacySavedStore.load()
         check("legacy files without pinned decode",
               legacyCopyStore.lastError == nil && legacyCopyStore.rows.count == 1
                 && legacyCopyStore.rows.first?.pinned == false
-                && legacyPathStore.lastError == nil && legacyPathStore.entries.count == 1
-                && legacyPathStore.entries.first?.pinned == false,
-              "pinned defaults to false")
+                && legacyCopyStore.rows.first?.note == ""
+                && legacySavedStore.lastError == nil && legacySavedStore.bookmarks.count == 1
+                && legacySavedStore.bookmarks.first?.pinned == false
+                && legacySavedStore.bookmarks.first?.description == ""
+                && legacySavedStore.bookmarks.first?.date == nil,
+              "pinned/description/date default")
+
+        // Descriptions: trimmed, persisted, kept when the same entry is copied
+        // again, and searchable by the plain byte filter and ask mode.
+        let descCopy = CopyHistoryStore(fileURL: pinFolder.appendingPathComponent("desc-copy.json"))
+        descCopy.record(text: "hello-world")
+        try? descCopy.updateEntry(oldText: "hello-world", newText: "hello-world", description: "  greeting for later  ")
+        descCopy.record(text: "hello-world")
+        let descRow = descCopy.rows.first
+        let copyDescOK = descCopy.rows.count == 1
+            && descRow?.note == "greeting for later"
+            && descRow?.askText.contains("greeting for later") == true
+            && descRow?.searchBytes.range(of: CopyRow.foldToBytes("greeting")) != nil
+
+        let descSaved = BookmarkStore(fileURL: pinFolder.appendingPathComponent("desc-saved.json"))
+        descSaved.record(paths: ["/tmp/note-path"])
+        if var note = descSaved.bookmarks.first {
+            note.description = "project folder"
+            note.title = "My Folder"
+            try? descSaved.replace(originalPath: note.path, with: note)
+        }
+        descSaved.record(paths: ["/tmp/note-path"])
+        let savedDescOK = descSaved.bookmarks.count == 1
+            && descSaved.bookmarks.first?.description == "project folder"
+            && descSaved.bookmarks.first?.title == "My Folder"
+            && descSaved.bookmarks.first?.pinned == false
+        check("descriptions persist + stay searchable", copyDescOK && savedDescOK,
+              "recopy keeps the note and title; trimmed; byte filter finds it")
+
+        // Copy editor: changing the text keeps pin/date/position, trims the
+        // description, and rejects colliding with another saved copy.
+        let editStore = CopyHistoryStore(fileURL: pinFolder.appendingPathComponent("edit-copy.json"))
+        editStore.record(text: "before")
+        editStore.setPinned(text: "before", pinned: true)
+        let editedDate = editStore.rows.first?.date
+        try? editStore.updateEntry(oldText: "before", newText: "after", description: "  note  ")
+        editStore.record(text: "other")
+        var duplicateRejected = false
+        do {
+            try editStore.updateEntry(oldText: "after", newText: "other", description: "")
+        } catch {
+            duplicateRejected = true
+        }
+        let editedRow = editStore.rows.first { $0.text == "after" }
+        check("copy editor update",
+              editedRow?.note == "note" && editedRow?.pinned == true
+                && editedRow?.date == editedDate && duplicateRejected,
+              "text/description edited in place; duplicate text rejected")
     }
 
     // Ask-query helpers: stopword-free tokens, and a snippet that keeps a late
@@ -351,7 +447,7 @@ func runSelfTest() -> Bool {
     // field focused, so typing filters immediately and commands use ⌘.
     let frontmostBefore = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
     print("· frontmost before: \(frontmostBefore)")
-    for mode in [HUDModel.Mode.apps, .bookmarks, .paths, .copies] {
+    for mode in [HUDModel.Mode.apps, .bookmarks, .copies] {
         hud.show(mode: mode)
         RunLoop.main.run(until: Date().addingTimeInterval(1.1))
         if let geometry = hud.geometryReport() {
@@ -420,12 +516,12 @@ func runSelfTest() -> Bool {
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
     }
 
-    // The faces answer to ⌘A/⌘B/⌘P/⌘C; bare letters just type. ⌘C opens Copy
-    // History from outside the history faces; on the history faces it copies.
-    hud.show(mode: .paths)
+    // The faces answer to ⌘A/⌘B/⌘C; bare letters just type. ⌘C opens Copy
+    // History from Apps; on the list faces it copies.
+    hud.show(mode: .apps)
     RunLoop.main.run(until: Date().addingTimeInterval(1.0))
-    for (token, expected) in [("cmd-a", HUDModel.Mode.apps), ("cmd-b", .bookmarks),
-                              ("cmd-c", .copies), ("cmd-p", .paths)] {
+    for (token, expected) in [("cmd-b", HUDModel.Mode.bookmarks), ("cmd-a", .apps),
+                              ("cmd-h", .copies), ("cmd-a", .apps)] {
         hud.performTestKeys([token])
         RunLoop.main.run(until: Date().addingTimeInterval(0.8))
         check("command \(token) selects \(expected.rawValue)",
@@ -446,7 +542,7 @@ func runSelfTest() -> Bool {
 let arguments = CommandLine.arguments
 
 if arguments.contains("--version") {
-    print("Apoché 0.201.0-rc4 (7)")
+    print("Apoché 0.201.0-rc5 (9)")
     exit(0)
 }
 

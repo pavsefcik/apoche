@@ -15,6 +15,11 @@ final class BookmarksPanelModel: ObservableObject {
         /// A form opened by Finder's “Add Bookmark” closes the HUD after saving:
         /// the user came from Finder, so finishing means going back.
         let closeAfterSave: Bool
+        /// Add flows pin the saved path automatically, even when the path was
+        /// already present as an unpinned auto-captured entry.
+        let forcePinned: Bool
+        /// ⌘D / Add description opens the editor with the description focused.
+        let focusDescription: Bool
     }
 
     /// Typed into the search field. Filtering runs on every keystroke; at
@@ -23,21 +28,18 @@ final class BookmarksPanelModel: ObservableObject {
         didSet { queryDidChange() }
     }
 
-    @Published var sort: BookmarkSort = .relevance {
+    @Published var sort: BookmarkSort = .recentlyAdded {
         didSet { refresh() }
     }
 
     /// Non-nil while the inline form replaces the list.
     @Published var editor: EditorRequest?
 
-    /// Delete mode lives here rather than in the view: Escape has to be able to
-    /// step out of it before it closes the HUD, and switching faces must always
-    /// end it.
-    @Published private(set) var deleteMode = false
-    @Published var deleteSelection = Set<Bookmark.ID>()
-
     @Published private(set) var results: [Bookmark] = []
     @Published private(set) var selectedID: Bookmark.ID?
+
+    /// Bumped when Copy was used; the view shows its confirmation toast.
+    @Published private(set) var copiedGeneration = 0
 
     struct ScrollRequest: Equatable {
         let id: String
@@ -60,6 +62,8 @@ final class BookmarksPanelModel: ObservableObject {
     /// Opening and editing leave the face: the controller closes the HUD and
     /// hands the path to Finder or the browser.
     var openHandler: ((Bookmark, OpenMode?) -> Void)?
+    var revealHandler: ((Bookmark) -> Void)?
+    var browserHandler: ((Bookmark) -> Void)?
 
     private var pendingFilter: DispatchWorkItem?
     private let ask = AskSession()
@@ -104,7 +108,6 @@ final class BookmarksPanelModel: ObservableObject {
     func reset() {
         store.load()
         editor = nil
-        endDeleteMode()
         askArmed = false
         askStatus = nil
         isRanking = false
@@ -120,12 +123,27 @@ final class BookmarksPanelModel: ObservableObject {
         refresh()
     }
 
-    func presentEditor(existing: Bookmark?, initialPath: String, closeAfterSave: Bool = false) {
+    func presentEditor(
+        existing: Bookmark?,
+        initialPath: String,
+        closeAfterSave: Bool = false,
+        forcePinned: Bool = false,
+        focusDescription: Bool = false
+    ) {
+        // An Add flow for a path that is already in the unified list (usually
+        // an unpinned auto-captured copied path) edits and pins that entry
+        // instead of failing with "already exists".
+        var resolved = existing
+        if resolved == nil, forcePinned, let normalized = Bookmark.normalizedPath(initialPath) {
+            resolved = store.bookmarks.first { $0.path == normalized }
+        }
         AppDelegate.log("editor requested; path=\(initialPath)")
         editor = EditorRequest(
-            bookmark: existing,
+            bookmark: resolved,
             initialPath: initialPath,
-            closeAfterSave: closeAfterSave
+            closeAfterSave: closeAfterSave,
+            forcePinned: forcePinned,
+            focusDescription: focusDescription
         )
     }
 
@@ -342,7 +360,7 @@ final class BookmarksPanelModel: ObservableObject {
     }
 
     func commit(openMode: OpenMode? = nil) {
-        guard !deleteMode, let selectedResult else {
+        guard let selectedResult else {
             NSSound.beep()
             return
         }
@@ -355,43 +373,65 @@ final class BookmarksPanelModel: ObservableObject {
         scrollRequest = ScrollRequest(id: id, generation: scrollGeneration)
     }
 
+    func revealInFinder(_ bookmark: Bookmark) {
+        revealHandler?(bookmark)
+    }
+
+    func openInBrowser(_ bookmark: Bookmark) {
+        browserHandler?(bookmark)
+    }
+
     func togglePin(_ bookmark: Bookmark) {
         store.setPinned(!bookmark.pinned, path: bookmark.path)
     }
 
-    // MARK: - Delete mode
-
-    func beginDeleteMode(with bookmark: Bookmark?) {
-        deleteMode = true
-        deleteSelection = Set([bookmark?.id].compactMap { $0 })
-    }
-
-    func endDeleteMode() {
-        guard deleteMode || !deleteSelection.isEmpty else { return }
-        deleteMode = false
-        deleteSelection.removeAll()
-    }
-
-    func toggleDelete(_ bookmark: Bookmark) {
-        if deleteSelection.contains(bookmark.id) {
-            deleteSelection.remove(bookmark.id)
-        } else {
-            deleteSelection.insert(bookmark.id)
+    func togglePinSelected() {
+        guard let bookmark = selectedResult else {
+            NSSound.beep()
+            return
         }
+        store.setPinned(!bookmark.pinned, path: bookmark.path)
     }
 
-    func performDelete() {
-        guard !deleteSelection.isEmpty else { return }
-        try? store.remove(paths: deleteSelection)
-        endDeleteMode()
+    func copySelected() {
+        guard let bookmark = selectedResult else {
+            NSSound.beep()
+            return
+        }
+        ClipboardWriter.write(bookmark.path)
+        copiedGeneration += 1
     }
 
-    var allSelected: Bool {
-        !results.isEmpty && deleteSelection.count == results.count
+    /// ⌘⌫: delete the selected saved path immediately (explicit delete, so a
+    /// pinned entry is removed too).
+    func deleteSelected() {
+        guard let bookmark = selectedResult else {
+            NSSound.beep()
+            return
+        }
+        try? store.remove(paths: [bookmark.id])
     }
 
-    var deleteButtonTitle: String {
-        if deleteSelection.isEmpty { return L("Delete") }
-        return String(format: L("Delete %d"), deleteSelection.count)
+    /// `Add from Finder` / ⌘S: creates a pin, editing an already-captured
+    /// unpinned path in place instead of failing as a duplicate.
+    func addFromFinder() {
+        presentEditor(
+            existing: nil,
+            initialPath: suggestedPath,
+            forcePinned: true
+        )
+    }
+
+    /// Opens the editor on the selected row (⌘D) with its description focused.
+    func editSelected() {
+        guard let bookmark = selectedResult else {
+            NSSound.beep()
+            return
+        }
+        presentEditor(
+            existing: bookmark,
+            initialPath: bookmark.path,
+            focusDescription: true
+        )
     }
 }

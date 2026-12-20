@@ -4,17 +4,17 @@ import Foundation
 /// the full Bookmarks window also offers a stable alphabetical and a
 /// last-used order.
 enum BookmarkSort: String, CaseIterable, Identifiable {
+    case recentlyAdded
     case relevance
     case name
-    case recentlyAdded
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .recentlyAdded: return L("Recently Added")
         case .relevance: return L("Relevance")
         case .name: return L("Name")
-        case .recentlyAdded: return L("Recently Added")
         }
     }
 }
@@ -46,9 +46,14 @@ enum BookmarkRanker {
                 compareTitles($0.title, $1.title) == .orderedAscending
             }
         case .recentlyAdded:
-            // The store keeps the array newest-first; FuzzyMatcher preserves
-            // that order, so this is the “just added” view.
-            return matches
+            // Newest copy/save first; entries without a date (legacy
+            // bookmarks) fall back to their stored order at the end.
+            return matches.enumerated().sorted { lhs, rhs in
+                let left = lhs.element.date ?? .distantPast
+                let right = rhs.element.date ?? .distantPast
+                if left != right { return left > right }
+                return lhs.offset < rhs.offset
+            }.map(\.element)
         }
     }
 
@@ -113,10 +118,18 @@ enum BookmarkRanker {
 
         guard !words.isEmpty else { return 0 }
 
+        let title = bookmark.title.lowercased()
+        let description = bookmark.description.lowercased()
+        let path = bookmark.path.lowercased()
+        // The last path component is what the user recognises (file/folder
+        // name); matching it should rank above a hit somewhere in a deep
+        // parent path.
+        let basename = (path as NSString).lastPathComponent
         let fields: [(value: String, weight: Double)] = [
-            (bookmark.title.lowercased(), 1.0),
-            (bookmark.description.lowercased(), 0.7),
-            (bookmark.path.lowercased(), 0.8)
+            (title, 1.0),
+            (basename, 0.88),
+            (description, 0.75),
+            (path, 0.72)
         ]
 
         let total = words.reduce(0.0) { sum, word in
@@ -126,7 +139,21 @@ enum BookmarkRanker {
             return sum + best
         }
 
-        return total / Double(words.count)
+        var score = total / Double(words.count)
+
+        // Exact phrase bonus when the whole query (multiple words) appears
+        // contiguously: "about page" should beat two words scattered apart.
+        let phrase = query
+            .lowercased()
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if words.count > 1, !phrase.isEmpty {
+            if title.contains(phrase) { score += 0.15 }
+            else if description.contains(phrase) { score += 0.08 }
+            else if basename.contains(phrase) { score += 0.08 }
+            else if path.contains(phrase) { score += 0.06 }
+        }
+
+        return score
     }
 
     /// `1` for the whole field, then progressively weaker for a prefix, a

@@ -44,7 +44,7 @@ struct CopiesView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             SearchField(
                 placeholder: L(model.askArmed ? "Ask what you are looking for" : "Filter copy history"),
                 text: $model.query,
@@ -54,7 +54,8 @@ struct CopiesView: View {
                 status: model.isRanking ? L("Ranking…") : model.askStatus
             )
 
-            Spacer(minLength: 0)
+            SortPopUpButton(selection: $model.sort)
+                .help(L("Sort copies"))
         }
         .padding(.horizontal, 14)
     }
@@ -73,15 +74,37 @@ struct CopiesView: View {
                                 index: index,
                                 selected: entry.id == model.selectedID,
                                 onClick: { handleClick(entry) },
+                                onTogglePin: {
+                                    model.select(entry)
+                                    model.togglePin(entry)
+                                },
                                 onCopy: {
                                     model.select(entry)
                                     model.copySelected()
                                 },
-                                onDelete: { model.remove(entry) },
-                                onTogglePin: { model.togglePin(entry) },
+                                onEditDescription: {
+                                    model.select(entry)
+                                    model.beginDescriptionEdit()
+                                },
                                 onBookmark: {
                                     model.select(entry)
                                     model.requestBookmark()
+                                },
+                                onOpen: {
+                                    model.select(entry)
+                                    model.openSelectedPath()
+                                },
+                                onReveal: {
+                                    model.select(entry)
+                                    model.revealSelectedInFinder()
+                                },
+                                onBrowser: {
+                                    model.select(entry)
+                                    model.openSelectedInBrowser()
+                                },
+                                onDelete: {
+                                    model.select(entry)
+                                    model.deleteSelected()
                                 }
                             )
                             .id(entry.id)
@@ -141,6 +164,15 @@ struct CopiesView: View {
     private var actionBar: some View {
         HStack(spacing: 12) {
             Button {
+                model.requestBookmark()
+            } label: {
+                KeyedActionLabel(key: "\u{2318}S", title: L("Add as Bookmark"))
+            }
+            .disabled(!model.canBookmarkSelected)
+            .buttonStyle(PanelButtonStyle())
+            .help(L("Add the selected path as a pinned bookmark (\u{2318}S)"))
+
+            Button {
                 model.copySelected()
             } label: {
                 KeyedActionLabel(key: "\u{2318}C", title: L("Copy"))
@@ -150,21 +182,25 @@ struct CopiesView: View {
             .help(L("Copy the selected item (\u{2318}C)"))
 
             Button {
-                model.togglePinSelected()
+                model.beginDescriptionEdit()
             } label: {
-                Label(model.selected?.pinned == true ? L("Unpin") : L("Pin"),
-                      systemImage: model.selected?.pinned == true ? "pin.slash" : "pin")
+                KeyedActionLabel(
+                    key: "\u{2318}D",
+                    title: model.selectedDescription.isEmpty ? L("Add description") : L("Edit description")
+                )
             }
             .disabled(model.selected == nil)
             .buttonStyle(PanelButtonStyle())
-            .help(L("Keep the selected copy out of the cap and Clear All"))
+            .help(L("Edit the copy and its description (\u{2318}D)"))
 
-            Button(L("Clear All")) {
-                model.clearAll()
+            Button {
+                model.deleteSelected()
+            } label: {
+                KeyedActionLabel(key: "\u{2318}\u{232B}", title: L("Delete"))
             }
-            .disabled(!model.hasUnpinned)
+            .disabled(model.selected == nil)
             .buttonStyle(PanelButtonStyle())
-            .help(L("Removes every copy except pinned ones"))
+            .help(L("Delete the selected copy (\u{2318}\u{232B})"))
 
             Spacer(minLength: 0)
 
@@ -238,10 +274,14 @@ private struct CopyRowView: View, Equatable {
     let index: Int
     let selected: Bool
     let onClick: () -> Void
-    let onCopy: () -> Void
-    let onDelete: () -> Void
     let onTogglePin: () -> Void
+    let onCopy: () -> Void
+    let onEditDescription: () -> Void
     let onBookmark: () -> Void
+    let onOpen: () -> Void
+    let onReveal: () -> Void
+    let onBrowser: () -> Void
+    let onDelete: () -> Void
 
     @State private var hovered = false
 
@@ -279,6 +319,18 @@ private struct CopyRowView: View, Equatable {
                         .lineLimit(1)
                 }
 
+                if !row.note.isEmpty {
+                    HStack(spacing: 4) {
+                        Image(systemName: "text.bubble")
+                            .font(.system(size: 9, weight: .semibold))
+                        Text(row.note)
+                            .font(.system(size: 10.5))
+                            .lineLimit(2)
+                    }
+                    .foregroundStyle(.secondary)
+                    .help(row.note)
+                }
+
                 HStack(spacing: 6) {
                     Text(row.dateText)
                         .font(.caption2)
@@ -292,18 +344,36 @@ private struct CopyRowView: View, Equatable {
 
             Spacer(minLength: 0)
 
-            // The leading slot is the shortcut now, so status markers sit in
-            // the margin, opposite the number.
-            if row.pinned {
-                Image(systemName: "pin.fill")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-                    .help(L("Pinned — exempt from the cap and Clear All"))
-            }
-
             if let color {
                 ColorSwatch(color: color)
             }
+
+            // Fixed trailing slot: the pin never moves, and ⌘P appears beside
+            // it while the pointer is over the row.
+            HStack(spacing: 4) {
+                if hovered {
+                    Button {
+                        onTogglePin()
+                    } label: {
+                        Image(systemName: row.pinned ? "pin.slash" : "pin")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(row.pinned ? Color.accentColor : Color.secondary)
+                            .frame(width: 20, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(row.pinned ? L("Unpin (\u{2318}P)") : L("Pin (\u{2318}P)"))
+                } else if row.pinned {
+                    Image(systemName: "pin.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 20, height: 20)
+                        .help(L("Pinned — exempt from the cap and Clear All"))
+                } else {
+                    Color.clear.frame(width: 20, height: 20)
+                }
+            }
+            .frame(width: 24, alignment: .trailing)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
@@ -321,18 +391,34 @@ private struct CopyRowView: View, Equatable {
             }
         )
         .contextMenu {
-            Button(L("Copy")) { onCopy() }
-
-            Button(row.pinned ? L("Unpin") : L("Pin")) { onTogglePin() }
-
-            // A copy that happens to be a path can become a bookmark, exactly
-            // like one picked from the path history.
-            if Bookmark.normalizedPath(preview.title) != nil {
-                Button(L("Add Bookmark…")) { onBookmark() }
+            let path = BookmarkCoordinator.shared.preferredNewBookmarkPath(forCopiedText: row.text)
+            if let path {
+                Button(L("Open")) { onOpen() }
+                    .keyboardShortcut(.defaultAction)
+                if FileManager.default.fileExists(atPath: path) {
+                    Button(L("Show in Finder")) { onReveal() }
+                }
+                let lower = path.lowercased()
+                if lower.hasPrefix("http://") || lower.hasPrefix("https://") {
+                    Button(L("Open in Browser")) { onBrowser() }
+                }
+                Divider()
             }
-
+            Button(L("Copy")) { onCopy() }
+                .keyboardShortcut("c", modifiers: .command)
+            Button(row.note.isEmpty ? L("Add description") : L("Edit description")) {
+                onEditDescription()
+            }
+            .keyboardShortcut("d", modifiers: .command)
+            if path != nil {
+                Button(L("Add as Bookmark")) { onBookmark() }
+                    .keyboardShortcut("s", modifiers: .command)
+            }
+            Button(row.pinned ? L("Unpin") : L("Pin")) { onTogglePin() }
+                .keyboardShortcut("p", modifiers: .command)
             Divider()
             Button(L("Delete"), role: .destructive) { onDelete() }
+                .keyboardShortcut(.delete, modifiers: .command)
         }
     }
 

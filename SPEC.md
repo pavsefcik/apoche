@@ -106,7 +106,7 @@ layout jumping on every face switch. `show()` sizes the panel before it is order
 │ content                                                        │
 ├────────────────────────────────────────────────────────────────┤
 │ ← → Switch  ↩ Select  ⌘1–9 Direct  esc Close  ⌘N New File   …   ⌥⌘C Copy Path in Finder │ 26 pt
-│ ⌘A Apps  ⌘B Bookmarks  ⌘P Path History  ⌘C Copy History  … ⌘M Merge All Finder Windows │ 26 pt
+│ ⌘A Apps  ⌘B Bookmarks  ⌘C Copy History  … ⌘M Merge All Finder Windows │ 26 pt
 │                                                                │ 5 pt inset
 └────────────────────────────────────────────────────────────────┘
 ```
@@ -122,7 +122,7 @@ inserted below the rows: the inset is part of the height the window is sized fro
 - **Row 1** is hints from the left — `← → Switch`, `↩ Select`, `⌘1–9 Direct`, `esc Close`,
   `⌘N New File` — with `⌥⌘C Copy Path in Finder` always right-aligned.
   `⌘F Ask AI` is *not* here: like `⌘R Reload` on the Apps face it lives right-aligned in the
-  action bar of the faces that own it (Bookmarks, Path History, Copy History).
+  action bar of the faces that own it (Bookmarks, Copy History).
   `⌘R Reload` is *not* in this row: it is a command of the Apps face and lives in that face's
   action bar, which keeps one row of the same width for all four faces.
   `← →` switch faces while the filter is empty; with text in the field they move the caret.
@@ -143,7 +143,7 @@ inserted below the rows: the inset is part of the height the window is sized fro
 ### Modes
 
 ```swift
-enum Mode: String, CaseIterable { case apps, bookmarks, paths, copies }
+enum Mode: String, CaseIterable { case apps, bookmarks, copies } // letters A, B, H
 ```
 
 `lastMode` in `UserDefaults` key `apoche.hudMode`; restored on the next `⌘⌥A`.
@@ -165,9 +165,13 @@ consumed so it cannot beep, and `esc` steps back one level at a time.
 | --- | --- |
 | `⌘⌥A` (global) | open HUD / close if open |
 | typing | filters the current face immediately (bare letters, digits and space are text) |
-| `⌘A` `⌘B` `⌘P` `⌘C` | faces: Apps, Bookmarks, Path History, Copy History (`⌘C` copies the selected row on the two history faces instead of switching away) |
-| `⌘S` | save bookmark — only on the Bookmarks and Path History faces (§5) |
-| `⌘F` | arm Foundation Models ranking in the search box — Bookmarks, Path History and Copy History; toggles off on a second press, `esc`, or `⌫` on an empty field |
+| `⌘A` `⌘B` `⌘H` | faces: Apps, Bookmarks (unified saved paths), Copy History (`⌘C` always copies the selected row on Bookmarks and Copy History) |
+| `⌘S` | add from Finder on Bookmarks — creates a pinned bookmark (§5) |
+| `⌘P` | pin/unpin selected row on Bookmarks and Copy History |
+| `⌘D` | add/edit description on both list faces — bookmark editor (focus description) on Bookmarks; copy editor (text + description) on Copy History |
+| `⌘⌫` | delete selected row immediately on Bookmarks and Copy History (except inside text fields) |
+| `⌘↩` | save in bookmark editor; Tab/⇧Tab cycles Path → Title → Description → Path |
+| `⌘F` | arm Foundation Models ranking in the search box — Bookmarks and Copy History; toggles off on a second press, `esc`, or `⌫` on an empty field |
 | `⌘M` | merge Finders |
 | `⌘1…⌘9` | pick row n and open it |
 | `⌘N` | New File — choose Markdown / plain text / rich text / CSV, write it in Finder's folder |
@@ -231,19 +235,39 @@ mixes every app, the icon is the fastest reading, and it never swaps away on hov
 1. **Bookmarks** — search, sort (relevance/name/recent), pin, inline add/edit/delete
    multi-select, open. Port `QuickPanelModel` + `BookmarkStore` + `BookmarkEditorView` +
    `BookmarkRanker` unchanged, minus popover plumbing.
-2. **Path History** — `HistoryStore` + `PathsPanelModel` + `PathsView`.
-   Filter or `⌘F` ask, `[⌘C] Copy`, Pin, `[⌘S] Bookmark`, Delete, Clear All; `↩` or
-   double-click opens.
-3. **Copy History** — `CopyHistoryStore` + `CopiesPanelModel` + `CopiesView`.
-   Colour/NCS/RAL swatches, tooltips, right-click actions, Pin, `⌘F` ask.
+2. **Copy History** — `CopyHistoryStore` + `CopiesPanelModel` + `CopiesView`.
+   Recently Added (default) / Relevance / Name sort, colour/NCS/RAL swatches,
+   tooltips, `⌘S` **Add as Bookmark** first in the action bar (path-like copies,
+   pinned), `⌘C` copy, `⌘D` opens the copy editor (`CopyEditorView`: edit copied
+   text + description, `⌘↩` saves, Tab switches fields), `⌘⌫` delete,
+   `⌘F` ask, `⌘P` pin; pin/unpin sits in a fixed trailing slot with `⌘P` beside
+   it on hover; right-click repeats relevant actions with native right-aligned
+   shortcuts; no Clear All button (Settings only).
+3. **Bookmarks** — the merged saved-paths face (`BookmarkStore` +
+   `BookmarksPanelModel` + `BookmarksView`): auto-copied paths (unpinned, cap
+   250) plus curated bookmarks (pinned, unbounded); search/`⌘F` ask,
+   Recently Added (default) / Relevance / Name sort, `⌘C` copy, `⌘D`
+   description editor (`Save`/`Add Bookmark` labelled `⌘↩`, which saves),
+   `⌘P` pin, `⌘⌫` delete, `⌘S` Save from Finder (pinned automatically, editing
+   an existing auto-captured path in place if needed), `⌘↩` opens same
+   window/tab behaviour as bookmarks always had, `⌥↩` other container, fixed
+   trailing pin slot with `⌘P` on hover. Right-click repeats relevant actions
+   with native right-aligned shortcuts (Open, Show in Finder, Open in Browser,
+   Copy, Add/Edit description, Pin/Unpin, Delete).
 
 **Pins.** Both history faces store `pinned` per entry (optional on decode, default
 false so older files still load). Pinned rows are exempt from the count caps
 (Path 250, Copy 200 unpinned entries), survive Clear All, keep their position when
 the same entry is copied again, and still delete via the explicit Delete action.
+The pin control is not in the action bar: it appears at the right of the row on
+hover. The action bar slot carries Add description / Edit description instead
+(`description` on both entries, optional on decode, trimmed, max 500 chars): the
+action bar turns into a single text field (Return saves, esc cancels), the note
+is shown in the row and searched by the plain filter and ask mode, and it is
+preserved when the entry is copied again.
 
 **Ask mode (⌘F).** Arms Foundation Models on the search box of the three list
-faces (Bookmarks, Path History, Copy History). The prompt is never matched as bytes; `SemanticRanker` sends up to 40
+faces (Bookmarks, Copy History). The prompt is never matched as bytes; `SemanticRanker` sends up to 40
 candidates (pinned then newest, clipped to ~180–200 characters) to the on-device
 `SystemLanguageModel` and asks for a `@Generable` list of candidate numbers,
 ordered by relevance. Only the returned numbers select and order existing rows —
@@ -392,12 +416,16 @@ extension used stay handled for compatibility, but nothing registers them.
 
 ## 9. Data folder
 
-`~/Library/Application Support/Apoché/` holds `bookmarks.json`, `path-history.json` and
-`copy-history.json`. On launch, a legacy `history.json` is renamed to `path-history.json` once
-(moved, never overwritten; if both exist the new file wins and the old is left alone).
-Retention is by count only (no age expiry): 250 unpinned paths, 200 unpinned copies (entries
-over 20 000 characters are rejected); bookmarks are unbounded. Pinned entries do not count
-against the caps.
+`~/Library/Application Support/Apoché/` holds `bookmarks.json` (unified saved paths:
+bookmarks + copied paths) and `copy-history.json`. On launch, a legacy `history.json` is
+renamed to `path-history.json` once; then `SavedPathsMigration` removes obsolete
+`shortcuts.json`, renames an rc5 `saved-paths.json` to `bookmarks.json`, or otherwise
+merges legacy `bookmarks.json` and `path-history.json` into `bookmarks.json` once
+(`path-history.json` is left in place; no backup copies are written). Curated bookmarks migrate pinned and keep
+title/description/use counts; copied paths join unpinned (duplicates merge, bookmark fields
+win, empty description filled); a decode error writes nothing and retries next launch.
+Retention is by count only (no age expiry): 250 unpinned saved paths, 200 unpinned copies
+(entries over 20 000 characters are rejected); pinned entries are exempt and unbounded.
 Export/import is copying the folder out and back in; Settings exposes it as
 **Reveal Data Folder (for Export/Import)**.
 
@@ -444,7 +472,7 @@ a permission line from a shell-spawned run.
 | --- | --- |
 | `--list` | print one line per running Archicad instance, exit 0 |
 | `--version` | print `Apoché 0.201.0-rc3 (6)`, exit 0 |
-| `--show <mode>` | launch, open the HUD in `apps\|bookmarks\|paths\|copies`, keep running (legacy `archicad` means `apps`) |
+| `--show <mode>` | launch, open the HUD in `apps\|bookmarks\|copies`, keep running (legacy `archicad` = `apps`, `paths` = `bookmarks`) |
 | `--demo-rows <n>` | with `--show apps`: render `n` synthetic Archicad rows plus two app rows (layout QA only) |
 | `--selftest` | must be run via LaunchServices for truthful permission values (see §10). print `ok`/`FAIL` per check (bundle, signature, data dir, hotkey registered, onboarding flag, AX trust, permission-pane vocabulary per OS version, accessibility scope, Screen Recording preflight, Automation → Finder state mapping, Login Item, legacy history rename fixtures, update version ordering), exit non-zero on failure. Never prompts for a permission. |
 | `--reset-onboarding` | QA hook: clear `apoche.onboarded` so the next launch shows the first-run window; combine with `--selftest` to check the pending state |

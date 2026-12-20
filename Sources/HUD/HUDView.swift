@@ -8,10 +8,13 @@ struct HUDView: View {
     @ObservedObject var model: HUDModel
     @ObservedObject private var apps: AppsPanelModel
     @ObservedObject private var bookmarks: BookmarksPanelModel
-    @ObservedObject private var paths: PathsPanelModel
     @ObservedObject private var copies: CopiesPanelModel
     let onShowSettings: () -> Void
     let onCloseHUD: () -> Void
+
+    @State private var isDraggingWindow = false
+    @State private var dragMouseStart = NSPoint.zero
+    @State private var dragWindowStart = NSPoint.zero
 
     init(model: HUDModel,
          onShowSettings: @escaping () -> Void,
@@ -19,7 +22,6 @@ struct HUDView: View {
         self.model = model
         _apps = ObservedObject(wrappedValue: model.apps)
         _bookmarks = ObservedObject(wrappedValue: model.bookmarks)
-        _paths = ObservedObject(wrappedValue: model.paths)
         _copies = ObservedObject(wrappedValue: model.copies)
         self.onShowSettings = onShowSettings
         self.onCloseHUD = onCloseHUD
@@ -29,6 +31,11 @@ struct HUDView: View {
         VStack(spacing: 0) {
             header
                 .frame(height: 43)
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 3, coordinateSpace: .global)
+                        .onChanged { _ in moveWindowWithMouse() }
+                        .onEnded { _ in isDraggingWindow = false }
+                )
             Rectangle()
                 .fill(Color.primary.opacity(0.08))
                 .frame(height: 1)
@@ -59,6 +66,26 @@ struct HUDView: View {
                 .transition(.opacity)
             }
         }
+    }
+
+    /// Grab the HUD by its header and drag it anywhere; closing resets it to
+    /// the position it opened at. Background drags are also allowed by the
+    /// panel itself (`isMovableByWindowBackground`).
+    private func moveWindowWithMouse() {
+        guard let panel = NSApp.windows.compactMap({ $0 as? HUDPanel }).first else { return }
+        let mouse = NSEvent.mouseLocation
+        if !isDraggingWindow {
+            isDraggingWindow = true
+            dragMouseStart = mouse
+            dragWindowStart = panel.frame.origin
+            return
+        }
+        panel.setFrameOrigin(
+            NSPoint(
+                x: dragWindowStart.x + mouse.x - dragMouseStart.x,
+                y: dragWindowStart.y + mouse.y - dragMouseStart.y
+            )
+        )
     }
 
     private var header: some View {
@@ -94,8 +121,6 @@ struct HUDView: View {
             return apps.rows.count == 1 ? "1 window" : "\(apps.rows.count) windows"
         case .bookmarks:
             return bookmarks.results.count == 1 ? "1 result" : "\(bookmarks.results.count) results"
-        case .paths:
-            return paths.entries.count == 1 ? "1 result" : "\(paths.entries.count) results"
         case .copies:
             return copies.entries.count == 1 ? "1 result" : "\(copies.entries.count) results"
         }
@@ -103,11 +128,28 @@ struct HUDView: View {
 
     @ViewBuilder
     private var content: some View {
-        if let request = model.bookmarks.editor, model.isEditorOpen {
+        if model.mode == .copies, let request = model.copies.editor {
+            CopyEditorView(
+                initialText: request.initialText,
+                initialDescription: request.initialDescription,
+                pinned: model.copies.editorPinned,
+                onTogglePin: { model.copies.togglePinForEditor() },
+                onSave: { text, description in
+                    model.copies.saveEditor(text: text, description: description)
+                },
+                onCancel: {
+                    model.copies.dismissEditor()
+                    model.requestFocus()
+                }
+            )
+            .id(request.id)
+        } else if let request = model.bookmarks.editor, model.isEditorOpen {
             BookmarkEditorView(
                 store: model.bookmarks.store,
                 existing: request.bookmark,
                 initialPath: request.initialPath,
+                forcePinned: request.forcePinned,
+                focusDescription: request.focusDescription,
                 onSave: { bookmark in
                     model.bookmarks.dismissEditor()
                     if request.closeAfterSave {
@@ -132,8 +174,6 @@ struct HUDView: View {
                 AppsView(model: model.apps, focusGeneration: model.focusGeneration, bodyHeight: model.contentHeight)
             case .bookmarks:
                 BookmarksView(model: model.bookmarks, focusGeneration: model.focusGeneration, bodyHeight: model.contentHeight)
-            case .paths:
-                PathsView(model: model.paths, focusGeneration: model.focusGeneration, bodyHeight: model.contentHeight)
             case .copies:
                 CopiesView(model: model.copies, focusGeneration: model.focusGeneration, bodyHeight: model.contentHeight)
             }

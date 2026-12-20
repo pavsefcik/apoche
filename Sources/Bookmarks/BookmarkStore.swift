@@ -11,6 +11,10 @@ final class BookmarkStore: ObservableObject {
 
     private var loadFailed = false
 
+    /// Cap on **unpinned** saved paths: copied paths land here automatically,
+    /// pinned entries (added bookmarks included) are exempt.
+    static let maxUnpinned = 250
+
     init(fileURL: URL = BookmarkStore.defaultFileURL) {
         self.fileURL = fileURL
     }
@@ -31,7 +35,7 @@ final class BookmarkStore: ObservableObject {
         } catch {
             bookmarks = []
             loadFailed = true
-            lastError = "Could not read bookmarks at \(fileURL.path).\n\n\(error.localizedDescription)"
+            lastError = "Could not read saved paths at \(fileURL.path).\n\n\(error.localizedDescription)"
         }
     }
 
@@ -49,6 +53,7 @@ final class BookmarkStore: ObservableObject {
         // thing you just added is the thing you are most likely to look for.
         // Existing entries keep their position (editing must not reorder).
         updated.insert(bookmark, at: 0)
+        updated = trimmed(updated)
         try save(updated)
         bookmarks = updated
         return false
@@ -62,10 +67,55 @@ final class BookmarkStore: ObservableObject {
 
         if let index = updated.firstIndex(where: { $0.path == originalPath }) {
             updated[index] = bookmark
+            updated = trimmed(updated)
             try save(updated)
             bookmarks = updated
         } else {
             _ = try upsert(bookmark)
+        }
+    }
+
+    /// Records copied paths in the unified saved-paths list.
+    ///
+    /// - A new path becomes an unpinned entry with its automatic title.
+    /// - A pinned entry keeps its position and gets a refreshed date.
+    /// - An unpinned entry moves to the top with a refreshed date.
+    /// - Title, description and pin are never overwritten by a copy.
+    /// - Only unpinned entries count against `maxUnpinned`.
+    func record(paths: [String]) {
+        let normalized = paths.compactMap(Bookmark.normalizedPath)
+        guard !normalized.isEmpty else { return }
+
+        var updated = bookmarks
+        for path in normalized.reversed() {
+            if let index = updated.firstIndex(where: { $0.path == path }) {
+                if updated[index].pinned {
+                    updated[index].date = Date()
+                } else {
+                    var entry = updated.remove(at: index)
+                    entry.date = Date()
+                    updated.insert(entry, at: 0)
+                }
+            } else {
+                updated.insert(
+                    Bookmark(
+                        path: path,
+                        title: Bookmark.automaticTitle(for: path),
+                        description: "",
+                        date: Date()
+                    ),
+                    at: 0
+                )
+            }
+        }
+
+        updated = trimmed(updated)
+        do {
+            try save(updated)
+            bookmarks = updated
+            lastError = nil
+        } catch {
+            lastError = error.localizedDescription
         }
     }
 
@@ -76,10 +126,12 @@ final class BookmarkStore: ObservableObject {
         bookmarks = updated
     }
 
-    /// Used by Settings ▸ Bookmarks ▸ Clear All.
-    func clearAll() throws {
-        try save([])
-        bookmarks = []
+    /// Used by Settings and Clear All: removes every **unpinned** entry,
+    /// keeping pinned ones exactly where they are.
+    func clear() throws {
+        let updated = bookmarks.filter(\.pinned)
+        try save(updated)
+        bookmarks = updated
     }
 
     func hasPath(_ path: String) -> Bool {
@@ -110,9 +162,13 @@ final class BookmarkStore: ObservableObject {
         guard let index = bookmarks.firstIndex(where: { $0.path == path }) else {
             return
         }
+        guard bookmarks[index].pinned != pinned else { return }
 
         var updated = bookmarks
         updated[index].pinned = pinned
+        if !pinned {
+            updated = trimmed(updated)
+        }
 
         do {
             try save(updated)
@@ -120,6 +176,24 @@ final class BookmarkStore: ObservableObject {
         } catch {
             lastError = error.localizedDescription
         }
+    }
+
+    /// Enforces `maxUnpinned` over unpinned entries only; pinned rows stay.
+    private func trimmed(_ entries: [Bookmark]) -> [Bookmark] {
+        var unpinned = 0
+        var keep: [Bookmark] = []
+        keep.reserveCapacity(entries.count)
+        for entry in entries {
+            if entry.pinned {
+                keep.append(entry)
+                continue
+            }
+            unpinned += 1
+            if unpinned <= Self.maxUnpinned {
+                keep.append(entry)
+            }
+        }
+        return keep
     }
 
     private func read() throws -> [Bookmark] {

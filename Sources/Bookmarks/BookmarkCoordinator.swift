@@ -5,7 +5,6 @@ final class BookmarkCoordinator {
     static let shared = BookmarkCoordinator()
 
     let bookmarks = BookmarkStore.shared
-    let history = HistoryStore.shared
     let copyHistory = CopyHistoryStore.shared
 
     /// Set by the app delegate; the coordinator asks the HUD to surface the
@@ -32,7 +31,6 @@ final class BookmarkCoordinator {
 
     func start() {
         bookmarks.load()
-        history.load()
         copyHistory.load()
     }
 
@@ -41,9 +39,11 @@ final class BookmarkCoordinator {
         hud?.show(mode: .bookmarks)
     }
 
+    /// Kept for the `open-history` URL entry point: path history now lives in
+    /// the unified Bookmarks face.
     func showHistory() {
-        history.load()
-        hud?.show(mode: .paths)
+        bookmarks.load()
+        hud?.show(mode: .bookmarks)
     }
 
     func showCopyHistory() {
@@ -169,7 +169,7 @@ final class BookmarkCoordinator {
 
     func recordHistory(paths: [String]) {
         rememberLastPath(paths)
-        history.record(paths: paths)
+        bookmarks.record(paths: paths)
     }
 
     /// The Finder extension sends Add Bookmark twice (notification + URL) so

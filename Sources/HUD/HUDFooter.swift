@@ -58,10 +58,7 @@ struct HUDFooter: View {
             hint("\u{21A9}", "Select")
             hint("1\u{2013}9", "Direct", modifiers: "\u{2318}")
             hint("esc", "Close")
-            // `⌘N` creates a file in Finder's folder from any face; `⌘R Reload`
-            // still reloads the window list, but it lives in that face's action
-            // bar so this row stays one width for all four faces.
-            newFileHint
+            hint("P", "Pin", modifiers: "\u{2318}")
             Spacer(minLength: 6)
             // The right edge belongs to Finder's own combination, always:
             // it is the one entry here the HUD does not run, so it reads as a
@@ -95,7 +92,6 @@ struct HUDFooter: View {
         HStack(spacing: 6) {
             modeButton(.apps)
             modeButton(.bookmarks)
-            modeButton(.paths)
             modeButton(.copies)
 
             Spacer(minLength: 6)
@@ -107,6 +103,10 @@ struct HUDFooter: View {
             }
             .buttonStyle(.plain)
             .help(L("Merge every open Finder window into one (\u{2318}M)"))
+
+            // `⌘N New File` sits with ⌘M because both create/arrange Finder
+            // windows; M first, N after.
+            newFileHint
         }
         .padding(.horizontal, 12)
     }

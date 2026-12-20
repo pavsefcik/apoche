@@ -13,6 +13,9 @@ struct Bookmark: Codable, Identifiable, Hashable {
     var lastOpenedAt: Date?
     var openCount: Int
     var pinned: Bool
+    /// When the path was last copied or saved. Optional because files written
+    /// before Bookmarks absorbed Path History have no date.
+    var date: Date?
 
     var id: String { path }
 
@@ -22,7 +25,8 @@ struct Bookmark: Codable, Identifiable, Hashable {
         description: String = "",
         lastOpenedAt: Date? = nil,
         openCount: Int = 0,
-        pinned: Bool = false
+        pinned: Bool = false,
+        date: Date? = nil
     ) {
         self.path = path
         self.title = title
@@ -30,6 +34,7 @@ struct Bookmark: Codable, Identifiable, Hashable {
         self.lastOpenedAt = lastOpenedAt
         self.openCount = openCount
         self.pinned = pinned
+        self.date = date
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -39,6 +44,7 @@ struct Bookmark: Codable, Identifiable, Hashable {
         case lastOpenedAt
         case openCount
         case pinned
+        case date
     }
 
     init(from decoder: Decoder) throws {
@@ -49,6 +55,7 @@ struct Bookmark: Codable, Identifiable, Hashable {
         lastOpenedAt = try container.decodeIfPresent(Date.self, forKey: .lastOpenedAt)
         openCount = try container.decodeIfPresent(Int.self, forKey: .openCount) ?? 0
         pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
+        date = try container.decodeIfPresent(Date.self, forKey: .date)
     }
 
     /// Normalizes user input into the form stored on disk. Returns nil for

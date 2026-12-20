@@ -2,50 +2,51 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// State of the single HUD panel: the active face, the window list, the three
+/// State of the single HUD panel: the active face, the window list, the two
 /// list faces and the keyboard routing that spans them.
 @MainActor
 final class HUDModel: ObservableObject {
     enum Mode: String, CaseIterable {
-        case apps, bookmarks, paths, copies
+        case apps, bookmarks, copies
 
         var title: String {
             switch self {
             case .apps: return "Apps"
             case .bookmarks: return "Bookmarks"
-            case .paths: return "Path History"
             case .copies: return "Copy History"
             }
         }
 
         /// The command letter, always paired with ⌘ so bare keys keep typing
-        /// into the focused search field.
+        /// into the focused search field. Copy History is ⌘H so ⌘C is free for
+        /// Copy on both list faces.
         var letter: String {
             switch self {
             case .apps: return "A"
             case .bookmarks: return "B"
-            case .paths: return "P"
-            case .copies: return "C"
+            case .copies: return "H"
             }
         }
 
         /// 1-based position. ⌘1…⌘9 belong to direct row selection, so the faces
-        /// answer to ⌘A/⌘B/⌘P/⌘C, ⇥ and the arrows instead.
+        /// answer to ⌘A/⌘B/⌘H, ⇥ and the arrows instead.
         var number: Int {
             switch self {
             case .apps: return 1
             case .bookmarks: return 2
-            case .paths: return 3
-            case .copies: return 4
+            case .copies: return 3
             }
         }
 
         var keyLabel: String { letter }
 
         /// The first face used to be stored as `archicad`. Read that value back
-        /// as Apps instead of falling through to the default on upgrade.
+        /// as Apps instead of falling through to the default on upgrade. The
+        /// retired Path History face (`paths`) opens the unified Bookmarks face.
         static func stored(_ raw: String) -> Mode? {
-            raw == "archicad" ? .apps : Mode(rawValue: raw)
+            if raw == "archicad" { return .apps }
+            if raw == "paths" { return .bookmarks }
+            return Mode(rawValue: raw)
         }
     }
 
@@ -64,7 +65,6 @@ final class HUDModel: ObservableObject {
     let demoRows: Int?
 
     let bookmarks = BookmarksPanelModel(store: .shared)
-    let paths = PathsPanelModel(store: .shared)
     let copies = CopiesPanelModel(store: .shared)
     let apps: AppsPanelModel
 
@@ -130,7 +130,7 @@ final class HUDModel: ObservableObject {
         guard newMode != mode else { return }
         isPickingNewFile = false
         bookmarks.editor = nil
-        bookmarks.endDeleteMode()
+        copies.editor = nil
         mode = newMode
         if persist {
             UserDefaults.standard.set(newMode.rawValue, forKey: Self.modeDefaultsKey)
@@ -176,8 +176,6 @@ final class HUDModel: ObservableObject {
             apps.reload()
         case .bookmarks:
             bookmarks.reset()
-        case .paths:
-            paths.reset()
         case .copies:
             copies.reset()
         }
@@ -187,7 +185,6 @@ final class HUDModel: ObservableObject {
         switch mode {
         case .apps: apps.moveSelection(delta)
         case .bookmarks: bookmarks.moveSelection(delta)
-        case .paths: paths.moveSelection(delta)
         case .copies: copies.moveSelection(delta)
         }
     }
@@ -197,8 +194,6 @@ final class HUDModel: ObservableObject {
         case .apps: apps.selectFirst()
         case .bookmarks:
             if let first = bookmarks.results.first { bookmarks.select(first) }
-        case .paths:
-            if let first = paths.entries.first { paths.select(first) }
         case .copies:
             if let first = copies.entries.first { copies.select(first) }
         }
@@ -209,8 +204,6 @@ final class HUDModel: ObservableObject {
         case .apps: apps.selectLast()
         case .bookmarks:
             if let last = bookmarks.results.last { bookmarks.select(last) }
-        case .paths:
-            if let last = paths.entries.last { paths.select(last) }
         case .copies:
             if let last = copies.entries.last { copies.select(last) }
         }
@@ -224,32 +217,69 @@ final class HUDModel: ObservableObject {
             apps.commit()
         case .bookmarks:
             bookmarks.commit(openMode: openMode)
-        case .paths:
-            paths.commit(openMode: openMode)
         case .copies:
             copies.copySelected()
         }
     }
 
     /// ⌘C in the panel: copy the selected row's path without leaving the HUD.
-    /// The Apps and Bookmarks faces have nothing to copy, so they beep like any
-    /// other list would when nothing is selected.
+    /// The Apps face has nothing to copy, so it beeps like any other list would
+    /// when nothing is selected.
     func copySelection() {
         switch mode {
         case .apps:
             NSSound.beep()
         case .bookmarks:
-            guard let bookmark = bookmarks.selectedResult ?? bookmarks.results.first else {
+            bookmarks.copySelected()
+        case .copies:
+            copies.copySelected()
+        }
+    }
+
+    /// ⌘P: pin or unpin the selected row on both list faces.
+    func pinSelection() {
+        switch mode {
+        case .bookmarks:
+            bookmarks.togglePinSelected()
+        case .copies:
+            copies.togglePinSelected()
+        case .apps:
+            NSSound.beep()
+        }
+    }
+
+    /// ⌘⌫: delete the selected row right away (pinned entries included — this
+    /// is an explicit delete, unlike Clear All).
+    func deleteSelection() {
+        switch mode {
+        case .bookmarks:
+            bookmarks.deleteSelected()
+        case .copies:
+            copies.deleteSelected()
+        case .apps:
+            NSSound.beep()
+        }
+    }
+
+    /// ⌘D: add or edit the description on the selected row. Bookmarks open
+    /// the editor on its description field; copies edit the description inline.
+    func editInfoSelection() {
+        switch mode {
+        case .bookmarks:
+            guard let bookmark = bookmarks.selectedResult else {
                 NSSound.beep()
                 return
             }
-            let pasteboard = NSPasteboard.general
-            pasteboard.clearContents()
-            pasteboard.setString(bookmark.path, forType: .string)
-        case .paths:
-            paths.copySelected()
+            bookmarks.presentEditor(
+                existing: bookmark,
+                initialPath: bookmark.path,
+                focusDescription: true
+            )
+            requestFocus()
         case .copies:
-            copies.copySelected()
+            copies.beginDescriptionEdit()
+        case .apps:
+            NSSound.beep()
         }
     }
 
@@ -264,18 +294,12 @@ final class HUDModel: ObservableObject {
             guard bookmarks.results.indices.contains(index) else { return }
             bookmarks.select(bookmarks.results[index])
             commitSelection()
-        case .paths:
-            guard entriesForSelection.indices.contains(index) else { return }
-            paths.select(entriesForSelection[index])
-            commitSelection()
         case .copies:
             guard copies.entries.indices.contains(index) else { return }
             copies.select(copies.entries[index])
             commitSelection()
         }
     }
-
-    private var entriesForSelection: [HistoryEntry] { paths.entries }
 
     func refreshMemory() {
         guard mode == .apps, demoRows == nil else { return }
@@ -284,9 +308,6 @@ final class HUDModel: ObservableObject {
 
     // MARK: Search / delete state
 
-    /// Every face filters now, the window list included.
-    var canSearch: Bool { true }
-
     var hasSearchText: Bool { !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     /// What the visible face's filter holds, for the self-test and the leader.
@@ -294,18 +315,16 @@ final class HUDModel: ObservableObject {
         switch mode {
         case .apps: return apps.query
         case .bookmarks: return bookmarks.query
-        case .paths: return paths.query
         case .copies: return copies.query
         }
     }
 
-    /// ⌘F is armed on every list face: Bookmarks, Path History and Copy History.
+    /// ⌘F is armed on both list faces: Bookmarks and Copy History.
     var canAsk: Bool { mode != .apps }
 
     var isAskArmed: Bool {
         switch mode {
         case .bookmarks: return bookmarks.askArmed
-        case .paths: return paths.askArmed
         case .copies: return copies.askArmed
         case .apps: return false
         }
@@ -314,7 +333,6 @@ final class HUDModel: ObservableObject {
     func toggleAskMode() {
         switch mode {
         case .bookmarks: bookmarks.toggleAsk()
-        case .paths: paths.toggleAsk()
         case .copies: copies.toggleAsk()
         case .apps: NSSound.beep()
         }
@@ -327,9 +345,6 @@ final class HUDModel: ObservableObject {
         case .bookmarks:
             bookmarks.disarmAsk()
             bookmarks.query = ""
-        case .paths:
-            paths.disarmAsk()
-            paths.query = ""
         case .copies:
             copies.disarmAsk()
             copies.query = ""
@@ -341,14 +356,16 @@ final class HUDModel: ObservableObject {
 
     var isEditingBookmark: Bool { bookmarks.editor != nil }
 
-    var isDeleteMode: Bool { bookmarks.deleteMode }
+    /// True while the copy editor replaces the Copy History list.
+    var isEditingCopy: Bool {
+        mode == .copies && copies.editor != nil
+    }
 
     /// QA hook (`--query`): sets the current face's filter text without typing.
     func applySearchQuery(_ text: String) {
         switch mode {
         case .apps: apps.query = text
         case .bookmarks: bookmarks.query = text
-        case .paths: paths.query = text
         case .copies: copies.query = text
         }
         requestFocus()
@@ -358,14 +375,8 @@ final class HUDModel: ObservableObject {
         switch mode {
         case .apps: apps.query = ""
         case .bookmarks: bookmarks.query = ""
-        case .paths: paths.query = ""
         case .copies: copies.query = ""
         }
-        requestFocus()
-    }
-
-    func endDeleteMode() {
-        bookmarks.endDeleteMode()
         requestFocus()
     }
 
@@ -381,7 +392,8 @@ final class HUDModel: ObservableObject {
         bookmarks.presentEditor(
             existing: nil,
             initialPath: initialPath,
-            closeAfterSave: closeAfterSave
+            closeAfterSave: closeAfterSave,
+            forcePinned: true
         )
         requestFocus()
     }
@@ -397,25 +409,31 @@ final class HUDModel: ObservableObject {
         requestFocus()
     }
 
-    /// `S` exists on the two faces that show a path worth bookmarking: the
-    /// Bookmarks face offers what Finder has selected (the same thing its
-    /// action-bar button does), Path History the selected entry. Apps and Copy
-    /// History have no `S` — the footer has no key for it either — and their
-    /// copies keep using the row's own Bookmark action.
-    var canBookmarkSelection: Bool { mode == .bookmarks || mode == .paths }
-
-    /// What `S` prefills, per SPEC §5.
-    func saveBookmarkPath() -> String {
+    /// `S` exists on the Bookmarks face (what Finder has selected, the same
+    /// thing its action-bar button does) and on Copy History when the selected
+    /// copy is a path (Add as Pinned Bookmark).
+    var canBookmarkSelection: Bool {
         switch mode {
-        case .bookmarks: return bookmarks.suggestedPath
-        case .paths: return paths.selected?.path ?? ""
-        case .apps, .copies: return ""
+        case .bookmarks: return true
+        case .copies: return copies.canBookmarkSelected
+        case .apps: return false
         }
     }
 
+    /// What `S` prefills, per SPEC §5.
+    func saveBookmarkPath() -> String {
+        mode == .bookmarks ? bookmarks.suggestedPath : ""
+    }
+
     func saveBookmark() {
-        guard canBookmarkSelection else { return }
-        showBookmarkEditor(initialPath: saveBookmarkPath())
+        switch mode {
+        case .bookmarks:
+            showBookmarkEditor(initialPath: saveBookmarkPath())
+        case .copies:
+            copies.requestBookmark()
+        case .apps:
+            break
+        }
     }
 
     /// After saving: back to the Bookmarks list with the new row selected.

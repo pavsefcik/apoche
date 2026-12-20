@@ -10,15 +10,29 @@ struct CopyEntry: Codable, Identifiable, Hashable {
     /// their position when the same text is copied again. Older files have no
     /// `pinned` key, so decoding it is optional and defaults to false.
     var pinned: Bool = false
+    /// Free-text note the user adds to a saved copy; optional on older files.
+    var description: String = ""
+    /// When this copy was last used (copied from the HUD) or pinned. Drives the
+    /// decaying boost pinned entries get: pinning or using it puts it on top,
+    /// leaving it unused lets it sink back a little.
+    var lastUsedAt: Date?
 
-    init(text: String, date: Date, pinned: Bool = false) {
+    init(
+        text: String,
+        date: Date,
+        pinned: Bool = false,
+        description: String = "",
+        lastUsedAt: Date? = nil
+    ) {
         self.text = text
         self.date = date
         self.pinned = pinned
+        self.description = description
+        self.lastUsedAt = lastUsedAt
     }
 
     private enum CodingKeys: String, CodingKey {
-        case text, date, pinned
+        case text, date, pinned, description, lastUsedAt
     }
 
     init(from decoder: Decoder) throws {
@@ -26,6 +40,8 @@ struct CopyEntry: Codable, Identifiable, Hashable {
         text = try container.decode(String.self, forKey: .text)
         date = try container.decode(Date.self, forKey: .date)
         pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
+        description = try container.decodeIfPresent(String.self, forKey: .description) ?? ""
+        lastUsedAt = try container.decodeIfPresent(Date.self, forKey: .lastUsedAt)
     }
 
     /// The text *is* the identity: copying the same thing twice moves the
@@ -63,6 +79,7 @@ final class CopyRow: Identifiable {
     var text: String { entry.text }
     var date: Date { entry.date }
     var pinned: Bool { entry.pinned }
+    var note: String { entry.description }
 
     /// The filter's haystack: the text lowercased with diacritics stripped, as
     /// UTF-8 bytes.
@@ -88,8 +105,15 @@ final class CopyRow: Identifiable {
     /// The stored text plus derived colour terms (empty for non-colours). Used
     /// for search and as the material for ask-mode candidate snippets.
     var askText: String {
-        guard let color else { return entry.text }
-        return entry.text + " " + color.searchTerms
+        var parts: [String] = []
+        if !entry.description.isEmpty {
+            parts.append(entry.description)
+        }
+        parts.append(entry.text)
+        if let color {
+            parts.append(color.searchTerms)
+        }
+        return parts.joined(separator: " ")
     }
 
     var isSearchTextReady: Bool { folded != nil }
@@ -183,7 +207,7 @@ final class CopyHistoryStore: ObservableObject {
 
     /// Anything longer than this (a whole file, a wall of logs) is not
     /// something anyone pastes from a menu, and it would bloat the JSON.
-    static let maxLength = 20_000
+    nonisolated static let maxLength = 20_000
 
     /// Writing goes through one serial queue: the main thread only encodes (a
     /// millisecond), and the order of writes still matches the order of copies.
@@ -202,7 +226,18 @@ final class CopyHistoryStore: ObservableObject {
 
     func load() {
         do {
-            rows = try read().map(CopyRow.init(entry:))
+            var loaded = try read()
+            // rc5 entries pinned before use tracking existed start their decay
+            // clock now, so a pinned copy still shows up at the top once.
+            var backfilled = false
+            for index in loaded.indices where loaded[index].pinned && loaded[index].lastUsedAt == nil {
+                loaded[index].lastUsedAt = Date()
+                backfilled = true
+            }
+            rows = loaded.map(CopyRow.init(entry:))
+            if backfilled {
+                persist()
+            }
             lastError = nil
         } catch {
             rows = []
@@ -223,10 +258,21 @@ final class CopyHistoryStore: ObservableObject {
             if existing.pinned {
                 // The same text was copied again: refresh the date but leave
                 // the pinned row where it is.
-                rows[index] = CopyRow(entry: CopyEntry(text: text, date: Date(), pinned: true))
+                rows[index] = CopyRow(entry: CopyEntry(
+                    text: text,
+                    date: Date(),
+                    pinned: true,
+                    description: existing.description,
+                    lastUsedAt: existing.lastUsedAt
+                ))
             } else {
                 rows.remove(at: index)
-                rows.insert(CopyRow(entry: CopyEntry(text: text, date: Date())), at: 0)
+                rows.insert(CopyRow(entry: CopyEntry(
+                    text: text,
+                    date: Date(),
+                    description: existing.description,
+                    lastUsedAt: existing.lastUsedAt
+                )), at: 0)
             }
         } else {
             rows.insert(CopyRow(entry: CopyEntry(text: text, date: Date())), at: 0)
@@ -243,8 +289,67 @@ final class CopyHistoryStore: ObservableObject {
         var entry = rows[index].entry
         guard entry.pinned != pinned else { return }
         entry.pinned = pinned
+        if pinned {
+            entry.lastUsedAt = Date()
+        }
         rows[index] = CopyRow(entry: entry)
         trimUnpinned()
+        persist()
+    }
+
+    /// Records that a saved copy was actually used (copied from the HUD).
+    func markUsed(text: String) {
+        guard let index = rows.firstIndex(where: { $0.text == text }) else { return }
+        var entry = rows[index].entry
+        entry.lastUsedAt = Date()
+        rows[index] = CopyRow(entry: entry)
+        persist()
+    }
+
+    static let maxDescriptionLength = 500
+
+    enum EditError: LocalizedError {
+        case notFound
+        case empty
+        case tooLong
+        case duplicate
+
+        var errorDescription: String? {
+            switch self {
+            case .notFound: return "The copy could not be found."
+            case .empty: return "The copy cannot be empty."
+            case .tooLong: return "The copy is longer than \(CopyHistoryStore.maxLength) characters."
+            case .duplicate: return "Another saved copy already has this text."
+            }
+        }
+    }
+
+    /// Edits the stored copy's text and/or description in place: date, pin and
+    /// position are preserved. The text is the identity, so two entries may not
+    /// end up with the same text.
+    func updateEntry(oldText: String, newText: String, description: String) throws {
+        guard let index = rows.firstIndex(where: { $0.text == oldText }) else {
+            throw EditError.notFound
+        }
+        guard !newText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw EditError.empty
+        }
+        guard newText.count <= Self.maxLength else {
+            throw EditError.tooLong
+        }
+        if newText != oldText,
+           rows.contains(where: { $0.text == newText }) {
+            throw EditError.duplicate
+        }
+
+        var entry = rows[index].entry
+        entry.text = newText
+        entry.description = String(
+            description
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .prefix(Self.maxDescriptionLength)
+        )
+        rows[index] = CopyRow(entry: entry)
         persist()
     }
 

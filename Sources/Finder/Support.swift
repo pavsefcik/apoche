@@ -212,6 +212,9 @@ struct HUDKeyHint: View {
 struct KeyedActionLabel: View {
     let key: String
     let title: String
+    /// Fixed label width for buttons whose text changes (Add/Edit description)
+    /// so the rest of the action bar never shifts between states.
+    var titleWidth: CGFloat? = nil
 
     var body: some View {
         HStack(spacing: 5) {
@@ -224,6 +227,7 @@ struct KeyedActionLabel: View {
                 )
 
             Text(title)
+                .frame(width: titleWidth, alignment: .leading)
         }
     }
 }

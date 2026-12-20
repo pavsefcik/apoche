@@ -10,6 +10,10 @@ final class CopiesPanelModel: ObservableObject {
         didSet { queryDidChange() }
     }
 
+    @Published var sort: BookmarkSort = .recentlyAdded {
+        didSet { refresh() }
+    }
+
     @Published private(set) var entries: [CopyRow] = []
     @Published private(set) var selectedID: String?
 
@@ -28,6 +32,17 @@ final class CopiesPanelModel: ObservableObject {
     @Published private(set) var askStatus: String?
     @Published private(set) var isRanking = false
 
+    /// Inline editor (text + description) for the selected copy, mirroring the
+    /// bookmark editor. Replaces the list while it is up.
+    struct EditorRequest: Identifiable {
+        let id = UUID()
+        let originalText: String
+        let initialText: String
+        let initialDescription: String
+    }
+
+    @Published var editor: EditorRequest?
+
     /// Bumped when Copy was used; the view shows its confirmation toast.
     @Published private(set) var copiedGeneration = 0
 
@@ -35,6 +50,59 @@ final class CopiesPanelModel: ObservableObject {
     private var observer: AnyCancellable?
 
     var bookmarkHandler: ((String) -> Void)?
+    var openHandler: ((String, OpenMode?) -> Void)?
+    var revealHandler: ((String) -> Void)?
+    var browserHandler: ((String) -> Void)?
+
+    /// Path behind the selected copy when it is a path/URL (for Open / Show in
+    /// Finder / Open in Browser / Add as Bookmark).
+    var selectedPath: String? {
+        guard let selected else { return nil }
+        return BookmarkCoordinator.shared.preferredNewBookmarkPath(forCopiedText: selected.text)
+    }
+
+    func openSelectedPath() {
+        guard let path = selectedPath else {
+            NSSound.beep()
+            return
+        }
+        openHandler?(path, nil)
+    }
+
+    func revealSelectedInFinder() {
+        guard let path = selectedPath else {
+            NSSound.beep()
+            return
+        }
+        revealHandler?(path)
+    }
+
+    func openSelectedInBrowser() {
+        guard let path = selectedPath else {
+            NSSound.beep()
+            return
+        }
+        browserHandler?(path)
+    }
+
+    /// While the copy editor is up, the pin button toggles the stored entry.
+    var editorPinned: Bool {
+        guard let editor else { return false }
+        return store.rows.first { $0.text == editor.originalText }?.pinned ?? false
+    }
+
+    func togglePinForEditor() {
+        guard let editor,
+              let row = store.rows.first(where: { $0.text == editor.originalText }) else { return }
+        store.setPinned(text: row.text, pinned: !row.pinned)
+    }
+
+    /// Whether the selected copy is a path (or a list of paths) that can be
+    /// saved as a pinned bookmark.
+    var canBookmarkSelected: Bool {
+        guard let selected else { return false }
+        return BookmarkCoordinator.shared.preferredNewBookmarkPath(forCopiedText: selected.text) != nil
+    }
 
     /// One filter pass per burst of typing instead of one per keystroke. The
     /// delay is below the threshold where the list feels like it lags behind.
@@ -85,10 +153,9 @@ final class CopiesPanelModel: ObservableObject {
         !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// Whether Clear All would remove anything (pinned rows survive it).
-    var hasUnpinned: Bool {
-        store.rows.contains { !$0.entry.pinned }
-    }
+    var isEditing: Bool { editor != nil }
+
+    var selectedDescription: String { selected?.note ?? "" }
 
     func reset() {
         store.load()
@@ -96,6 +163,7 @@ final class CopiesPanelModel: ObservableObject {
         askStatus = nil
         isRanking = false
         ask.cancel()
+        editor = nil
         query = ""
         warmIndex = 0
         warmScheduled = false
@@ -117,7 +185,7 @@ final class CopiesPanelModel: ObservableObject {
             } else {
                 askStatus = nil
             }
-            entries = store.rows
+            entries = arranged(store.rows, query: "")
             settleSelection()
             return
         }
@@ -129,13 +197,106 @@ final class CopiesPanelModel: ObservableObject {
 
         ask.cancel()
         askStatus = nil
-        entries = substringMatches(trimmed)
+        entries = arranged(substringMatches(trimmed), query: trimmed)
         settleSelection()
     }
 
     private func substringMatches(_ trimmed: String) -> [CopyRow] {
-        let needle = CopyRow.foldToBytes(trimmed)
-        return store.rows.filter { $0.searchBytes.range(of: needle) != nil }
+        // Every word of the query must appear somewhere in the row, in any
+        // order (single-word queries behave exactly like a substring filter).
+        let words = trimmed
+            .split(whereSeparator: \.isWhitespace)
+            .map { CopyRow.foldToBytes(String($0)) }
+            .filter { !$0.isEmpty }
+        guard !words.isEmpty else { return store.rows }
+        return store.rows.filter { row in
+            let data = row.searchBytes
+            return words.allSatisfy { data.range(of: $0) != nil }
+        }
+    }
+
+    /// Applies the sort control to the filtered copies. Ask-mode results keep
+    /// the model's relevance order instead.
+    /// Pinned copies get a boost that decays with idle time (half-life 14
+    /// days since they were last pinned or used). Pinning or copying one puts
+    /// it on top; left unused, the boost fades and it sinks back with the
+    /// rest of the list instead of occupying the top forever.
+    private static func pinnedBoost(_ row: CopyRow, now: Date) -> Double {
+        guard row.pinned else { return 0 }
+        let last = row.entry.lastUsedAt ?? row.entry.date
+        let idleDays = max(0, now.timeIntervalSince(last)) / 86_400
+        return pow(0.5, idleDays / 14)
+    }
+
+    private func arranged(_ rows: [CopyRow], query: String) -> [CopyRow] {
+        let indexed = Array(rows.enumerated())
+        let now = Date()
+        switch sort {
+        case .recentlyAdded:
+            // Pinned recent use floats up by up to 14 days of effective date;
+            // unused pins decay back to their real age.
+            func effectiveDate(_ row: CopyRow) -> TimeInterval {
+                row.date.timeIntervalSinceReferenceDate
+                    + Self.pinnedBoost(row, now: now) * 14 * 86_400
+            }
+            return indexed.sorted { lhs, rhs in
+                let left = effectiveDate(lhs.element)
+                let right = effectiveDate(rhs.element)
+                if left != right { return left > right }
+                return lhs.offset < rhs.offset
+            }.map(\.element)
+        case .name:
+            return indexed.sorted { lhs, rhs in
+                let order = lhs.element.preview.title.localizedStandardCompare(rhs.element.preview.title)
+                if order != .orderedSame { return order == .orderedAscending }
+                if lhs.element.date != rhs.element.date { return lhs.element.date > rhs.element.date }
+                return lhs.offset < rhs.offset
+            }.map(\.element)
+        case .relevance:
+            let folded = AskQuery.fold(query).trimmingCharacters(in: .whitespacesAndNewlines)
+            let words = folded.split(whereSeparator: \.isWhitespace).map(String.init)
+            func fieldScore(_ word: String, in field: String) -> Double {
+                guard !field.isEmpty else { return 0 }
+                if field == word { return 1.0 }
+                if field.hasPrefix(word) { return 0.92 }
+                if field.contains(word) {
+                    let boundary = field
+                        .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+                        .contains { $0.hasPrefix(word) }
+                    return boundary ? 0.85 : 0.7
+                }
+                return 0
+            }
+            func baseScore(_ row: CopyRow) -> Double {
+                guard !words.isEmpty else { return 0 }
+                let title = AskQuery.fold(row.preview.title)
+                let note = AskQuery.fold(row.note)
+                let body = AskQuery.fold(row.askText)
+                let fields: [(String, Double)] = [(title, 1.0), (note, 0.8), (body, 0.55)]
+                var total = 0.0
+                for word in words {
+                    let best = fields.map { fieldScore(word, in: $0.0) * $0.1 }.max() ?? 0
+                    total += best
+                }
+                var value = total / Double(words.count)
+                if words.count > 1 {
+                    if title.contains(folded) { value += 0.15 }
+                    else if note.contains(folded) { value += 0.08 }
+                    else if body.contains(folded) { value += 0.06 }
+                }
+                return value
+            }
+            let scored = indexed.map { item -> (Int, CopyRow, Double) in
+                let base = baseScore(item.element)
+                let boost = Self.pinnedBoost(item.element, now: now) * 0.30
+                return (item.offset, item.element, base + boost)
+            }
+            return scored.sorted { lhs, rhs in
+                if lhs.2 != rhs.2 { return lhs.2 > rhs.2 }
+                if lhs.1.date != rhs.1.date { return lhs.1.date > rhs.1.date }
+                return lhs.0 < rhs.0
+            }.map(\.1)
+        }
     }
 
     private func settleSelection() {
@@ -280,9 +441,9 @@ final class CopiesPanelModel: ObservableObject {
         askStatus = String(format: L("FM failed — filtering (%@)"), error.localizedDescription)
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
-            entries = store.rows
+            entries = arranged(store.rows, query: "")
         } else {
-            entries = substringMatches(trimmed)
+            entries = arranged(substringMatches(trimmed), query: trimmed)
         }
         settleSelection()
     }
@@ -377,12 +538,13 @@ final class CopiesPanelModel: ObservableObject {
             return
         }
         ClipboardWriter.write(selected.text)
+        store.markUsed(text: selected.text)
         copiedGeneration += 1
     }
 
     func requestBookmark() {
         flushPendingFilter()
-        guard let selected else {
+        guard let selected, canBookmarkSelected else {
             NSSound.beep()
             return
         }
@@ -400,6 +562,45 @@ final class CopiesPanelModel: ObservableObject {
         refresh()
     }
 
+    /// ⌘D / Add description: opens the copy editor for the selected entry,
+    /// where both the copied text and its description can be changed.
+    func beginDescriptionEdit() {
+        flushPendingFilter()
+        guard let selected else {
+            NSSound.beep()
+            return
+        }
+        editor = EditorRequest(
+            originalText: selected.text,
+            initialText: selected.text,
+            initialDescription: selected.note
+        )
+    }
+
+    func dismissEditor() {
+        editor = nil
+    }
+
+    /// Returns an error message, or nil after saving and selecting the edited
+    /// copy (its identity is its text, so the id follows the edit).
+    @discardableResult
+    func saveEditor(text: String, description: String) -> String? {
+        guard let request = editor else { return nil }
+        do {
+            try store.updateEntry(
+                oldText: request.originalText,
+                newText: text,
+                description: description
+            )
+            editor = nil
+            selectedID = text
+            refresh()
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
     func togglePinSelected() {
         flushPendingFilter()
         guard let selected else {
@@ -413,9 +614,15 @@ final class CopiesPanelModel: ObservableObject {
         store.setPinned(text: entry.text, pinned: !entry.pinned)
     }
 
-    /// Clears everything except pinned entries.
-    func clearAll() {
-        store.clear()
+    /// ⌘⌫: delete the selected copy immediately (explicit delete, pinned or not).
+    func deleteSelected() {
+        flushPendingFilter()
+        guard let selected else {
+            NSSound.beep()
+            return
+        }
+        store.remove(texts: [selected.text])
         refresh()
     }
+
 }

@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppPaths.migrateLegacyHistoryFile { Self.log("data: \($0)") }
+        SavedPathsMigration.migrate { Self.log("data: \($0)") }
 
         NSApp.setActivationPolicy(.accessory)
 
@@ -368,8 +369,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openSettings() {
         settingsWindow.show(
             onShowOnboarding: { [weak self] in self?.onboarding.show() },
-            onSettingsChanged: { [weak self] in self?.hud.applySettings() },
-            onShowBookmarks: { [weak self] in self?.hud.show(mode: .bookmarks) }
+            onSettingsChanged: { [weak self] in self?.hud.applySettings() }
         )
     }
 

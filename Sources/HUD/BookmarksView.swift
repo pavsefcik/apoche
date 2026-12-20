@@ -15,6 +15,8 @@ struct BookmarksView: View {
     @State private var lastClickID: Bookmark.ID?
     @State private var hoveredID: Bookmark.ID?
     @State private var lastClickAt = Date.distantPast
+    @State private var showCopied = false
+    @State private var copyToastTask: DispatchWorkItem?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -25,11 +27,21 @@ struct BookmarksView: View {
             actionBar
                 .frame(height: HUDModel.actionBarHeight)
         }
+        .overlay(alignment: .bottom) {
+            if showCopied {
+                CopyConfirmationToast()
+                    .padding(.bottom, 44)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+        }
         .onAppear {
             focusSearchField()
         }
         .onChange(of: focusGeneration) { _, _ in
             focusSearchField()
+        }
+        .onChange(of: model.copiedGeneration) { _, _ in
+            showCopiedConfirmation()
         }
     }
 
@@ -96,41 +108,28 @@ struct BookmarksView: View {
 
     private func row(for bookmark: Bookmark, index: Int) -> some View {
         let selected = bookmark.id == model.selectedID
-        let checked = model.deleteSelection.contains(bookmark.id)
 
         return HStack(spacing: 10) {
-            // Delete mode owns the leading slot with its checkbox; otherwise the
-            // slot carries the row's 1–9 shortcut.
-            if model.deleteMode {
-                Image(systemName: checked ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(checked ? Color.accentColor : Color.secondary)
-                    .padding(.leading, 2)
-            } else {
-                RowBadge(index: index,
-                         selected: selected,
-                         symbol: pathSymbol(bookmark.path),
-                         hovered: hoveredID == bookmark.id)
-            }
+            RowBadge(index: index,
+                     selected: selected,
+                     symbol: pathSymbol(bookmark.path),
+                     hovered: hoveredID == bookmark.id)
 
             VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 4) {
-                    Text(bookmark.title)
-                        .font(.system(size: 13, weight: .semibold))
-                        .lineLimit(1)
-
-                    if bookmark.pinned {
-                        Image(systemName: "pin.fill")
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                    }
-                }
+                Text(bookmark.title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1)
 
                 if !bookmark.description.isEmpty {
-                    Text(bookmark.description)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    HStack(spacing: 4) {
+                        Image(systemName: "text.bubble")
+                            .font(.system(size: 9, weight: .semibold))
+                        Text(bookmark.description)
+                            .font(.system(size: 10.5))
+                            .lineLimit(2)
+                    }
+                    .foregroundStyle(.secondary)
+                    .help(bookmark.description)
                 }
 
                 Text(bookmark.path)
@@ -141,11 +140,38 @@ struct BookmarksView: View {
             }
 
             Spacer(minLength: 0)
+
+            // Fixed trailing slot: the pin never moves, and ⌘P appears beside
+            // it while the pointer is over the row.
+            HStack(spacing: 4) {
+                if hoveredID == bookmark.id {
+                    Button {
+                        model.togglePin(bookmark)
+                    } label: {
+                        Image(systemName: bookmark.pinned ? "pin.slash" : "pin")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(bookmark.pinned ? Color.accentColor : Color.secondary)
+                            .frame(width: 20, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(bookmark.pinned ? L("Unpin (\u{2318}P)") : L("Pin (\u{2318}P)"))
+                } else if bookmark.pinned {
+                    Image(systemName: "pin.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 20, height: 20)
+                        .help(L("Pinned — exempt from the cap and Clear All"))
+                } else {
+                    Color.clear.frame(width: 20, height: 20)
+                }
+            }
+            .frame(width: 24, alignment: .trailing)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .listRowHighlight(selected: selected && !model.deleteMode)
+        .listRowHighlight(selected: selected)
         .contentShape(Rectangle())
         // The badge swaps number for icon while the pointer is over the row, so
         // the hover is tracked per row and one id is enough.
@@ -166,37 +192,43 @@ struct BookmarksView: View {
             }
         )
         .contextMenu {
-            if !model.deleteMode {
-                Button(L("Open")) {
-                    model.select(bookmark)
-                    model.commit()
-                }
-                Button(L("Open in New Window")) {
-                    model.select(bookmark)
-                    model.commit(openMode: .newWindow)
-                }
-                Button(L("Open in New Tab")) {
-                    model.select(bookmark)
-                    model.commit(openMode: .newTab)
-                }
-                Button(L("Edit")) {
-                    model.select(bookmark)
-                    model.presentEditor(existing: bookmark, initialPath: bookmark.path)
-                }
-                Button(bookmark.pinned ? L("Unpin") : L("Pin")) {
-                    model.togglePin(bookmark)
-                }
-                Divider()
-                Button(L("Copy Path")) {
-                    let pasteboard = NSPasteboard.general
-                    pasteboard.clearContents()
-                    pasteboard.setString(bookmark.path, forType: .string)
-                }
-                Divider()
-                Button(L("Delete"), role: .destructive) {
-                    model.beginDeleteMode(with: bookmark)
+            Button(L("Open")) {
+                model.select(bookmark)
+                model.commit()
+            }
+            .keyboardShortcut(.defaultAction)
+            if FileManager.default.fileExists(atPath: bookmark.path) {
+                Button(L("Show in Finder")) {
+                    model.revealInFinder(bookmark)
                 }
             }
+            let lower = bookmark.path.lowercased()
+            if lower.hasPrefix("http://") || lower.hasPrefix("https://") {
+                Button(L("Open in Browser")) {
+                    model.openInBrowser(bookmark)
+                }
+            }
+            Divider()
+            Button(L("Copy")) {
+                model.select(bookmark)
+                model.copySelected()
+            }
+            .keyboardShortcut("c", modifiers: .command)
+            Button(bookmark.description.isEmpty ? L("Add description") : L("Edit description")) {
+                model.select(bookmark)
+                model.editSelected()
+            }
+            .keyboardShortcut("d", modifiers: .command)
+            Button(bookmark.pinned ? L("Unpin") : L("Pin")) {
+                model.togglePin(bookmark)
+            }
+            .keyboardShortcut("p", modifiers: .command)
+            Divider()
+            Button(L("Delete"), role: .destructive) {
+                model.select(bookmark)
+                model.deleteSelected()
+            }
+            .keyboardShortcut(.delete, modifiers: .command)
         }
     }
 
@@ -206,11 +238,11 @@ struct BookmarksView: View {
                 .font(.system(size: 28, weight: .light))
                 .foregroundStyle(.tertiary)
 
-            Text(model.isSearching ? L("No matches") : L("No bookmarks yet"))
+            Text(model.isSearching ? L("No matches") : L("No saved paths yet"))
                 .font(.headline)
 
             if !model.isSearching {
-                Text(L("Add one from Finder or with Add Bookmark."))
+                Text(L("Copied paths appear here automatically; add one from Finder with \u{2318}S."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -222,53 +254,45 @@ struct BookmarksView: View {
 
     private var actionBar: some View {
         HStack(spacing: 12) {
-            if model.deleteMode {
-                Button(model.deleteButtonTitle) {
-                    model.performDelete()
-                }
-                .disabled(model.deleteSelection.isEmpty)
-                .buttonStyle(PanelButtonStyle())
+            Button {
+                model.addFromFinder()
+            } label: {
+                BookmarkActionLabel(title: L("Save from Finder"))
+            }
+            .help(L("Add a pinned bookmark for what Finder has selected (\u{2318}S)"))
+            .buttonStyle(PanelButtonStyle())
 
-                Button(model.allSelected ? L("Deselect All") : L("Select All")) {
-                    if model.allSelected {
-                        model.deleteSelection.removeAll()
-                    } else {
-                        model.deleteSelection = Set(model.results.map(\.id))
-                    }
-                }
-                .disabled(model.results.isEmpty)
-                .buttonStyle(PanelButtonStyle())
+            Button {
+                model.copySelected()
+            } label: {
+                KeyedActionLabel(key: "\u{2318}C", title: L("Copy"))
+            }
+            .disabled(model.selectedResult == nil)
+            .buttonStyle(PanelButtonStyle())
+            .help(L("Copy the selected path (\u{2318}C)"))
 
-                Spacer(minLength: 0)
+            Button {
+                model.editSelected()
+            } label: {
+                KeyedActionLabel(
+                    key: "\u{2318}D",
+                    title: model.selectedResult?.description.isEmpty == false
+                        ? L("Edit description")
+                        : L("Add description")
+                )
+            }
+            .disabled(model.selectedResult == nil)
+            .buttonStyle(PanelButtonStyle())
+            .help(L("Description for the selected entry — title, description and path editor (\u{2318}D)"))
 
-                Button(L("Cancel")) {
-                    endDeleteMode()
-                    focusSearchField()
-                }
-                .buttonStyle(PanelButtonStyle())
-            } else {
-                Button {
-                    model.presentEditor(existing: nil, initialPath: model.suggestedPath)
-                } label: {
-                    BookmarkActionLabel(title: L("Add from Finder"))
-                }
-                .help(L("Add a bookmark for what Finder has selected (\u{2318}S)"))
-                .buttonStyle(PanelButtonStyle())
-
-                Button(L("Edit")) {
-                    guard let bookmark = model.selectedResult else { return }
-                    model.presentEditor(existing: bookmark, initialPath: bookmark.path)
-                }
-                .disabled(model.selectedResult == nil)
-                .help(L("Edit Bookmark"))
-                .buttonStyle(PanelButtonStyle())
-
-                Button(L("Delete")) {
-                    model.beginDeleteMode(with: model.selectedResult)
-                }
-                .disabled(model.selectedResult == nil)
-                .help(L("Delete"))
-                .buttonStyle(PanelButtonStyle())
+            Button {
+                model.deleteSelected()
+            } label: {
+                KeyedActionLabel(key: "\u{2318}\u{232B}", title: L("Delete"))
+            }
+            .disabled(model.selectedResult == nil)
+            .buttonStyle(PanelButtonStyle())
+            .help(L("Delete the selected entry (\u{2318}\u{232B})"))
 
             Spacer(minLength: 0)
 
@@ -280,7 +304,6 @@ struct BookmarksView: View {
             }
             .buttonStyle(.plain)
             .help(L("Ask AI — rank these entries by a description (\u{2318}F)"))
-            }
         }
         .padding(.horizontal, 14)
         .frame(maxHeight: .infinity)
@@ -292,11 +315,6 @@ struct BookmarksView: View {
     }
 
     private func handleClick(_ bookmark: Bookmark) {
-        if model.deleteMode {
-            model.toggleDelete(bookmark)
-            return
-        }
-
         let now = Date()
         if lastClickID == bookmark.id,
            now.timeIntervalSince(lastClickAt) < 0.4 {
@@ -313,10 +331,18 @@ struct BookmarksView: View {
         focusSearchField()
     }
 
-    private func endDeleteMode() {
-        model.endDeleteMode()
-        lastClickID = nil
-        lastClickAt = .distantPast
+    private func showCopiedConfirmation() {
+        copyToastTask?.cancel()
+        withAnimation(.easeOut(duration: 0.12)) {
+            showCopied = true
+        }
+        let task = DispatchWorkItem {
+            withAnimation(.easeIn(duration: 0.18)) {
+                showCopied = false
+            }
+        }
+        copyToastTask = task
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: task)
     }
 
     private func focusSearchField() {
@@ -333,7 +359,7 @@ struct BookmarksView: View {
 
 /// Native pop-up button: one click opens the list, the width never changes with
 /// the selected title (so the search field does not jump).
-private struct SortPopUpButton: NSViewRepresentable {
+struct SortPopUpButton: NSViewRepresentable {
     @Binding var selection: BookmarkSort
 
     func makeCoordinator() -> Coordinator {

@@ -9,7 +9,6 @@ import SwiftUI
 struct SettingsView: View {
     let onShowOnboarding: () -> Void
     let onSettingsChanged: () -> Void
-    let onShowBookmarks: () -> Void
 
     @StateObject private var permissions = OnboardingModel()
     @State private var launcher = Settings.shared.launcher
@@ -83,17 +82,15 @@ struct SettingsView: View {
 
             SettingsCard(title: "Bookmarks") {
                 VStack(spacing: 6) {
-                    dataRow(count(for: .bookmarks), "bookmark", "Manage") {
-                        onShowBookmarks()
+                    dataRow(for: .savedPaths, noun: "path") {
+                        clear(.savedPaths)
                     }
+                    .help("Removes every unpinned saved path; pinned entries stay.")
                     Divider()
-                    dataRow(count(for: .paths), "copied path", "Clear All") {
-                        clear(.paths)
-                    }
-                    Divider()
-                    dataRow(count(for: .copies), "copy", "Clear All") {
+                    dataRow(for: .copies, noun: "copy") {
                         clear(.copies)
                     }
+                    .help("Removes every unpinned copy; pinned entries stay.")
                 }
             }
 
@@ -144,28 +141,47 @@ struct SettingsView: View {
 
     // MARK: Data rows
 
-    private enum DataKind { case bookmarks, paths, copies }
+    private enum DataKind { case savedPaths, copies }
 
-    private func count(for kind: DataKind) -> Int {
+    private func counts(for kind: DataKind) -> (total: Int, pinned: Int, unpinned: Int) {
         switch kind {
-        case .bookmarks: return BookmarkStore.shared.bookmarks.count
-        case .paths: return HistoryStore.shared.entries.count
-        case .copies: return CopyHistoryStore.shared.rows.count
+        case .savedPaths:
+            let all = BookmarkStore.shared.bookmarks
+            let pinned = all.filter(\.pinned).count
+            return (all.count, pinned, all.count - pinned)
+        case .copies:
+            let all = CopyHistoryStore.shared.rows
+            let pinned = all.filter { $0.entry.pinned }.count
+            return (all.count, pinned, all.count - pinned)
         }
     }
 
-    private func dataRow(_ count: Int, _ noun: String, _ action: String, perform: @escaping () -> Void) -> some View {
-        HStack(spacing: 8) {
+    private func dataRow(
+        for kind: DataKind,
+        noun: String,
+        perform: @escaping () -> Void
+    ) -> some View {
+        let counts = counts(for: kind)
+        return HStack(spacing: 8) {
             Image(systemName: "doc.on.doc")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .frame(width: 14)
-            Text("\(count) \(noun)\(count == 1 ? "" : "s")")
+            Text("\(counts.total) \(plural(noun, count: counts.total)) · \(counts.pinned) pinned · \(counts.unpinned) unpinned")
                 .font(.system(size: 12))
+                .lineLimit(1)
             Spacer(minLength: 8)
-            Button(action, action: perform)
+            Button("Clear All Unpinned", action: perform)
                 .controlSize(.small)
-                .disabled(count == 0)
+                .disabled(counts.unpinned == 0)
+        }
+    }
+
+    private func plural(_ noun: String, count: Int) -> String {
+        switch noun {
+        case "copy": return count == 1 ? "copy" : "copies"
+        case "path": return count == 1 ? "path" : "paths"
+        default: return count == 1 ? noun : noun + "s"
         }
     }
 
@@ -174,8 +190,7 @@ struct SettingsView: View {
     /// log" only taught people to dismiss it.
     private func clear(_ kind: DataKind) {
         switch kind {
-        case .bookmarks: try? BookmarkStore.shared.clearAll()
-        case .paths: HistoryStore.shared.clear()
+        case .savedPaths: try? BookmarkStore.shared.clear()
         case .copies: CopyHistoryStore.shared.clear()
         }
         // Redraw the counts (they are read straight from the stores).
@@ -366,8 +381,7 @@ final class SettingsWindowController {
     func isConfigured() -> Bool {
         let window = makeWindow(
             onShowOnboarding: {},
-            onSettingsChanged: {},
-            onShowBookmarks: {}
+            onSettingsChanged: {}
         )
         let width = window.contentViewController?.view.fittingSize.width ?? 0
         return window.styleMask.contains(.titled)
@@ -377,13 +391,11 @@ final class SettingsWindowController {
     }
 
     func show(onShowOnboarding: @escaping () -> Void,
-              onSettingsChanged: @escaping () -> Void,
-              onShowBookmarks: @escaping () -> Void) {
+              onSettingsChanged: @escaping () -> Void) {
         if window == nil {
             let window = makeWindow(
                 onShowOnboarding: onShowOnboarding,
-                onSettingsChanged: onSettingsChanged,
-                onShowBookmarks: onShowBookmarks
+                onSettingsChanged: onSettingsChanged
             )
             window.center()
             self.window = window
@@ -410,11 +422,9 @@ final class SettingsWindowController {
     }
 
     private func makeWindow(onShowOnboarding: @escaping () -> Void,
-                            onSettingsChanged: @escaping () -> Void,
-                            onShowBookmarks: @escaping () -> Void) -> NSWindow {
+                            onSettingsChanged: @escaping () -> Void) -> NSWindow {
         let root = SettingsView(onShowOnboarding: onShowOnboarding,
-                                onSettingsChanged: onSettingsChanged,
-                                onShowBookmarks: onShowBookmarks)
+                                onSettingsChanged: onSettingsChanged)
         let hosting = NSHostingController(rootView: root)
         let window = NSWindow(contentViewController: hosting)
         window.title = "Apoché Settings"

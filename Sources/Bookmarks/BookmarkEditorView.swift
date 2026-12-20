@@ -1,11 +1,22 @@
 import AppKit
 import SwiftUI
 
+extension Notification.Name {
+    /// Posted by the HUD key monitor for Tab / ⇧Tab inside the bookmark editor.
+    static let bookmarkEditorCycleFocus = Notification.Name("apoche.editor.cycleFocus")
+    /// Asks the AppKit path field to take focus.
+    static let bookmarkEditorFocusPath = Notification.Name("apoche.editor.focusPath")
+    /// The path field started editing.
+    static let bookmarkEditorPathFocused = Notification.Name("apoche.editor.pathFocused")
+}
+
 struct BookmarkEditorView: View {
     @ObservedObject var store: BookmarkStore
 
     let existing: Bookmark?
     let initialPath: String
+    let forcePinned: Bool
+    let focusDescription: Bool
     let onSave: (Bookmark) -> Void
     let onCancel: () -> Void
     /// Jumps to the bookmark that already uses the typed path, instead of
@@ -19,11 +30,18 @@ struct BookmarkEditorView: View {
     @State private var duplicate: Bookmark?
     /// A fast double Return must not save the same bookmark twice.
     @State private var didSave = false
+    @State private var pinned: Bool
+
+    private enum Field { case path, title, description }
+    @FocusState private var focusedField: Field?
+    @State private var activeField: Field
 
     init(
         store: BookmarkStore,
         existing: Bookmark?,
         initialPath: String,
+        forcePinned: Bool = false,
+        focusDescription: Bool = false,
         onSave: @escaping (Bookmark) -> Void,
         onCancel: @escaping () -> Void,
         onReveal: @escaping (Bookmark) -> Void
@@ -31,6 +49,8 @@ struct BookmarkEditorView: View {
         self.store = store
         self.existing = existing
         self.initialPath = initialPath
+        self.forcePinned = forcePinned
+        self.focusDescription = focusDescription
         self.onSave = onSave
         self.onCancel = onCancel
         self.onReveal = onReveal
@@ -41,6 +61,8 @@ struct BookmarkEditorView: View {
         _path = State(initialValue: path)
         _title = State(initialValue: title)
         _description = State(initialValue: existing?.description ?? "")
+        _activeField = State(initialValue: focusDescription ? .description : .path)
+        _pinned = State(initialValue: forcePinned ? true : (existing?.pinned ?? true))
     }
 
     var body: some View {
@@ -52,6 +74,28 @@ struct BookmarkEditorView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear {
             AppDelegate.recordEvent("editor appeared")
+            if focusDescription {
+                DispatchQueue.main.async { focusedField = .description }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .bookmarkEditorCycleFocus)) { notification in
+            let backward = (notification.object as? Bool) ?? false
+            let order: [Field] = [.path, .title, .description]
+            let current = order.firstIndex(of: activeField) ?? 0
+            let next = order[((current + (backward ? -1 : 1)) % 3 + 3) % 3]
+            activeField = next
+            if next == .path {
+                focusedField = nil
+                NotificationCenter.default.post(name: .bookmarkEditorFocusPath, object: nil)
+            } else {
+                focusedField = next
+            }
+        }
+        .onChange(of: focusedField) { _, field in
+            if let field { activeField = field }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .bookmarkEditorPathFocused)) { _ in
+            activeField = .path
         }
         .onChange(of: path) { _, newValue in
             // Editing again clears the complaint from the last save attempt.
@@ -69,14 +113,33 @@ struct BookmarkEditorView: View {
     /// fields flush with the 16 pt gutter, nothing centred or boxed off.
     private var content: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(existing == nil ? L("Add Bookmark") : L("Edit Bookmark"))
-                .font(.system(size: 17, weight: .semibold))
+            HStack(spacing: 8) {
+                Text(existing == nil ? L("Add Bookmark") : L("Edit Bookmark"))
+                    .font(.system(size: 17, weight: .semibold))
+
+                Spacer(minLength: 0)
+
+                Button {
+                    pinned.toggle()
+                    if let existing {
+                        store.setPinned(pinned, path: existing.path)
+                    }
+                } label: {
+                    Image(systemName: pinned ? "pin.fill" : "pin")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(pinned ? Color.accentColor : Color.secondary)
+                        .frame(width: 24, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(pinned ? L("Pinned — click to unpin (\u{2318}P)") : L("Unpinned — click to pin (\u{2318}P)"))
+            }
 
             labelled(L("Folder, file, or URL")) {
                 HStack(spacing: 8) {
                     PathTextField(
                         text: $path,
-                        wantsInitialFocus: existing == nil,
+                        wantsInitialFocus: !focusDescription,
                         accessibilityLabel: L("Folder, file, or URL")
                     )
                         .overlay(
@@ -100,6 +163,7 @@ struct BookmarkEditorView: View {
                 TextField(L("Title"), text: $title)
                     .textFieldStyle(.plain)
                     .labelsHidden()
+                    .focused($focusedField, equals: .title)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 5)
                     .background(
@@ -114,10 +178,11 @@ struct BookmarkEditorView: View {
 
             labelled(L("Description")) {
                 TextEditor(text: $description)
+                    .focused($focusedField, equals: .description)
                     .font(.system(size: 12))
                     .scrollContentBackground(.hidden)
                     .padding(4)
-                    .frame(height: 72)
+                    .frame(height: 40)
                     .background(
                         RoundedRectangle(cornerRadius: 5, style: .continuous)
                             .fill(Color.primary.opacity(0.08))
@@ -206,17 +271,6 @@ struct BookmarkEditorView: View {
 
     private var footer: some View {
         HStack(spacing: 8) {
-            // ⌘↩ commits even from the multi-line description, where Return
-            // must keep inserting newlines. The button is invisible; it only
-            // carries the shortcut. It sits before the spacer so it has no
-            // effect on the layout.
-            Button("") { save() }
-                .keyboardShortcut(.return, modifiers: .command)
-                .disabled(normalizedPath == nil)
-                .opacity(0)
-                .frame(width: 0, height: 0)
-                .accessibilityHidden(true)
-
             Spacer(minLength: 0)
 
             Button(L("Cancel")) {
@@ -225,12 +279,20 @@ struct BookmarkEditorView: View {
             .keyboardShortcut(.cancelAction)
             .buttonStyle(PanelButtonStyle())
 
-            Button(existing == nil ? L("Add Bookmark") : L("Save")) {
+            // ⌘↩ commits even from the multi-line description, where Return
+            // must keep inserting newlines; the keycap is shown on the button.
+            Button {
                 save()
+            } label: {
+                KeyedActionLabel(
+                    key: "\u{2318}\u{21A9}",
+                    title: existing == nil ? L("Add Bookmark") : L("Save")
+                )
             }
-            .keyboardShortcut(.defaultAction)
+            .keyboardShortcut(.return, modifiers: .command)
             .disabled(normalizedPath == nil)
             .buttonStyle(PanelButtonStyle())
+            .help(L("Save the bookmark (\u{2318}\u{21A9})"))
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -264,7 +326,11 @@ struct BookmarkEditorView: View {
             // relevance ranking relies on.
             lastOpenedAt: existing?.lastOpenedAt,
             openCount: existing?.openCount ?? 0,
-            pinned: existing?.pinned ?? false
+            // A bookmark added by hand is pinned automatically: only auto-
+            // captured copied paths stay unpinned and count against the cap.
+            // An Add flow pins an existing unpinned auto-captured path too.
+            pinned: pinned,
+            date: existing?.date ?? Date()
         )
 
         do {
@@ -351,6 +417,7 @@ private struct PathTextField: NSViewRepresentable {
         field.placeholderString = L("Folder, file, or URL")
         field.stringValue = text
         field.wantsInitialFocus = wantsInitialFocus
+        context.coordinator.field = field
         field.translatesAutoresizingMaskIntoConstraints = false
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -368,9 +435,30 @@ private struct PathTextField: NSViewRepresentable {
 
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var text: Binding<String>
+        weak var field: PathField?
+        private var focusObserver: NSObjectProtocol?
 
         init(text: Binding<String>) {
             self.text = text
+            super.init()
+            focusObserver = NotificationCenter.default.addObserver(
+                forName: .bookmarkEditorFocusPath,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                guard let self, let field = self.field, let window = field.window else { return }
+                window.makeFirstResponder(field)
+                if let editor = field.currentEditor() {
+                    let all = NSRange(location: 0, length: (field.stringValue as NSString).length)
+                    editor.selectedRange = all
+                }
+            }
+        }
+
+        deinit {
+            if let focusObserver {
+                NotificationCenter.default.removeObserver(focusObserver)
+            }
         }
 
         func controlTextDidChange(_ notification: Notification) {
@@ -381,6 +469,7 @@ private struct PathTextField: NSViewRepresentable {
 
         func controlTextDidBeginEditing(_ notification: Notification) {
             (notification.object as? PathField)?.updateOverflowAlignment()
+            NotificationCenter.default.post(name: .bookmarkEditorPathFocused, object: nil)
         }
 
         func controlTextDidEndEditing(_ notification: Notification) {

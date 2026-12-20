@@ -18,6 +18,9 @@ final class HUDController: NSObject {
     private var keyMonitor: Any?
     private var globalMouseMonitor: Any?
     private var activationObserver: NSObjectProtocol?
+    /// Where the HUD opened; closing restores this position even if the user
+    /// dragged the panel elsewhere.
+    private var homeFrame: NSRect?
     private var spotlightTimer: Timer?
     private var spotlightConfirmations = 0
 
@@ -49,12 +52,34 @@ final class HUDController: NSObject {
                 onRemove: { BookmarkCoordinator.shared.removeBookmark(path: bookmark.path) }
             )
         }
-        model.paths.openHandler = { [weak self] entry, mode in
+        model.bookmarks.revealHandler = { [weak self] bookmark in
             self?.hide(restoringFocus: false)
-            BookmarkOpener.open(path: entry.path, mode: mode)
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: bookmark.path)])
         }
-        model.paths.bookmarkHandler = { [weak self] entry in
-            self?.showBookmarkEditor(initialPath: entry.path)
+        model.bookmarks.browserHandler = { [weak self] bookmark in
+            self?.hide(restoringFocus: false)
+            if let url = URL(string: bookmark.path) {
+                NSWorkspace.shared.open(url)
+            }
+        }
+        model.copies.openHandler = { [weak self] path, mode in
+            guard let self else { return }
+            self.hide(restoringFocus: false)
+            if let bookmark = BookmarkStore.shared.bookmarks.first(where: { $0.path == path }) {
+                _ = BookmarkCoordinator.shared.open(bookmark, mode: mode)
+            } else {
+                _ = BookmarkOpener.open(path: path, mode: mode)
+            }
+        }
+        model.copies.revealHandler = { [weak self] path in
+            self?.hide(restoringFocus: false)
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+        }
+        model.copies.browserHandler = { [weak self] path in
+            self?.hide(restoringFocus: false)
+            if let url = URL(string: path) {
+                NSWorkspace.shared.open(url)
+            }
         }
         model.copies.bookmarkHandler = { [weak self] text in
             guard let self else { return }
@@ -101,7 +126,9 @@ final class HUDController: NSObject {
         // Size once, before the panel is on screen: the SwiftUI tree then lays
         // out at its final size instead of being re-laid out while visible.
         panel.contentView?.layoutSubtreeIfNeeded()
-        panel.setFrame(centredFrame(size: targetSize), display: false)
+        let frame = centredFrame(size: targetSize)
+        homeFrame = frame
+        panel.setFrame(frame, display: false)
         panel.contentView?.layoutSubtreeIfNeeded()
         isVisible = true
         SearchKeyTap.shared.suspended = true
@@ -129,6 +156,9 @@ final class HUDController: NSObject {
         removeKeyMonitor()
         removeDismissObservers()
         panel?.orderOut(nil)
+        if let panel, let homeFrame {
+            panel.setFrame(homeFrame, display: false)
+        }
         SearchKeyTap.shared.suspended = false
         if restoringFocus { restorePreviousApp() } else { previousApp = nil }
     }
@@ -208,7 +238,7 @@ final class HUDController: NSObject {
 
     private static let testKeys: [String: (keyCode: UInt16, characters: String)] = [
         "a": (0, "a"), "s": (1, "s"), "c": (8, "c"), "b": (11, "b"), "p": (35, "p"),
-        "f": (3, "f"),
+        "f": (3, "f"), "h": (4, "h"),
         "g": (5, "g"), "m": (40, "m"), "r": (15, "r"), "1": (18, "1"), "2": (19, "2"),
         "3": (20, "3"), "4": (21, "4"), "5": (23, "5"), "6": (22, "6"), "7": (26, "7"),
         "8": (28, "8"), "9": (25, "9"), "n": (45, "n"),
@@ -289,7 +319,7 @@ final class HUDController: NSObject {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
-        panel.isMovableByWindowBackground = false
+        panel.isMovableByWindowBackground = true
         panel.hidesOnDeactivate = false
         panel.animationBehavior = .utilityWindow
 
@@ -385,7 +415,9 @@ final class HUDController: NSObject {
     /// Ignored while hidden — `show()` sizes the panel itself.
     private func resizePanel() {
         guard let panel, isVisible else { return }
-        panel.setFrame(centredFrame(size: targetSize), display: true)
+        // Keep the position the user dragged the panel to; only the size
+        // follows the face. Closing resets it to `homeFrame`.
+        panel.setFrame(NSRect(origin: panel.frame.origin, size: targetSize), display: true)
     }
 
     // MARK: Keyboard policy
@@ -416,11 +448,11 @@ final class HUDController: NSObject {
     ///
     /// The search field is focused from the moment the panel opens, so bare
     /// letters, digits and space type straight into the filter. Every command
-    /// carries ⌘: `⌘A ⌘B ⌘P` switch faces, `⌘C` copies on the history faces
-    /// (and opens Copy History elsewhere), `⌘S` bookmarks, `⌘M` merges
-    /// Finders, `⌘N` creates a file, `⌘R` reloads the window list, `⌘1…⌘9`
-    /// pick a row, and `⌘,` opens Settings. `⇥` and `← →` (when the filter is
-    /// empty) still switch faces.
+    /// carries ⌘: `⌘A ⌘B ⌘H` switch faces, `⌘C` copies on the two list faces, `⌘S` adds from Finder, `⌘D` edits
+    /// description, `⌘P` pins, `⌘⌫` deletes, `⌘F` arms Ask AI, `⌘M` merges Finders,
+    /// `⌘N` creates a file, `⌘R` reloads the window list, `⌘1…⌘9` pick a row,
+    /// and `⌘,` opens Settings. `⇥` and `← →` (when the filter is empty) still
+    /// switch faces.
     ///
     /// A consumed key is returned as `true`; a key let through reaches the
     /// responder chain, where the search field types it or edits its text.
@@ -451,9 +483,32 @@ final class HUDController: NSObject {
             return true
         }
 
-        // The inline form owns its keys: Tab between fields, Return for the
-        // default button, arrows for the caret.
-        if model.isEditingBookmark { return false }
+        // The inline form owns its keys: Return for the default button, arrows
+        // for the caret; Tab cycles its fields (Path → Title → Description →
+        // Path) through the editor instead of being swallowed by the TextEditor.
+        // The description field likewise types straight into its own text field.
+        if model.isEditingBookmark {
+            if event.keyCode == 48, !command, !option, !control {
+                NotificationCenter.default.post(name: .bookmarkEditorCycleFocus, object: shift)
+                return true
+            }
+            return false
+        }
+        if model.isEditingCopy {
+            if event.keyCode == 48, !command, !option, !control {
+                NotificationCenter.default.post(name: .copyEditorCycleFocus, object: shift)
+                return true
+            }
+            return false
+        }
+
+        // ⌘⌫ deletes the selected row on the list faces (explicit delete, so a
+        // pinned entry is removed too). In fields the guards above let the
+        // field delete text instead.
+        if command, !option, !control, event.keyCode == 51 {
+            model.deleteSelection()
+            return true
+        }
 
         // ⇥ / ⇧⇥ switch face from either the field or the list. ← → do the same
         // while the filter is empty; with text in the field they move the caret.
@@ -478,25 +533,34 @@ final class HUDController: NSObject {
                 switch characters {
                 case "a": model.selectMode(.apps); return true
                 case "b": model.selectMode(.bookmarks); return true
-                case "p": model.selectMode(.paths); return true
+                case "p": model.pinSelection(); return true
                 case "c":
-                    // On the two history faces ⌘C is the Copy action; from the
-                    // other faces it still jumps to Copy History.
-                    if model.mode == .paths || model.mode == .copies {
-                        model.copySelection()
-                    } else {
-                        model.selectMode(.copies)
-                    }
+                    // ⌘C is always the Copy action; Copy History's face key is
+                    // ⌘H so the two never fight.
+                    model.copySelection()
                     return true
-                // `⌘S` belongs to the two faces that hold a path worth saving.
-                case "s" where model.canBookmarkSelection: model.saveBookmark(); return true
+                case "h": model.selectMode(.copies); return true
+                // `⌘S` adds from Finder on Bookmarks, or saves the selected
+                // path as a pinned bookmark on Copy History (when applicable).
+                case "s":
+                    if model.canBookmarkSelection {
+                        model.saveBookmark()
+                        return true
+                    }
+                    if model.mode != .apps {
+                        NSSound.beep()
+                        return true
+                    }
+                // `⌘D` adds/edits the description (bookmark editor on
+                // Bookmarks, inline description on Copy History).
+                case "d" where model.canAsk: model.editInfoSelection(); return true
                 case "m": FinderActuator.perform(.mergeWindows); return true
                 // `⌘F` arms Foundation Models ranking in the search box of the
-                // three list faces; pressing it again disarms.
+                // two list faces; pressing it again disarms.
                 case "f" where model.canAsk: model.toggleAskMode(); return true
                 // `⌘N` asks for a format and creates the file in Finder's folder.
                 case "n": model.beginNewFilePicker(); return true
-                // `⌘R` reloads the window list, and only that: the three list
+                // `⌘R` reloads the window list, and only that: the two list
                 // faces track their stores live, so a reload there could only
                 // throw the filter away.
                 case "r" where model.mode == .apps: reloadCurrentFace(); return true
@@ -600,8 +664,9 @@ final class HUDController: NSObject {
             model.requestFocus()
             return
         }
-        if model.isDeleteMode {
-            model.endDeleteMode()
+        if model.isEditingCopy {
+            model.copies.dismissEditor()
+            model.requestFocus()
             return
         }
         if model.isAskArmed {
