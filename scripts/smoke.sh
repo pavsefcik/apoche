@@ -53,7 +53,7 @@ echo
 echo "===== --version"
 VERSION="$("$BINARY" --version 2>&1)"
 echo "$VERSION"
-if [ "$VERSION" = "Apoché 0.201.0-rc3 (6)" ]; then pass "--version"; else fail "--version"; fi
+if [ "$VERSION" = "Apoché 0.201.0-rc5 (9)" ]; then pass "--version"; else fail "--version"; fi
 
 echo
 echo "===== --selftest"
@@ -78,9 +78,9 @@ if printf '%s\n' "$SELFTEST_OUT" | grep -q "selftest finished (failures: 0)"; th
 else
   fail "--selftest"
 fi
-for name in "onboarding" "accessibility" "pane vocabulary" "pane in use" "accessibility scope" \
-            "screen recording" "automation mapping" "automation finder" "login item" "onboarding window" \
-            "settings window" "legacy history rename" "legacy history keeps current" "update version compare"; do
+for name in "faces" "saved paths" "copy history" "onboarding" "accessibility" "pane vocabulary" "pane in use" \
+            "accessibility scope" "screen recording" "automation mapping" "automation finder" "login item" \
+            "onboarding window" "settings window" "update version compare"; do
   if printf '%s\n' "$SELFTEST_OUT" | grep -q "^ok  $name "; then
     pass "selftest: $name"
   else
@@ -113,7 +113,7 @@ sleep 0.3
 
 echo
 echo "===== HUD faces"
-for mode in apps bookmarks paths copies; do
+for mode in apps bookmarks copies; do
   capture_face "$mode"
 done
 

@@ -7,6 +7,16 @@ Foundation Models. One `⌘⌥A` panel, no Dock icon, no popovers.
 
 `SPEC.md` is the source of truth for behaviour and layout.
 
+## Preview
+
+<p align="center">
+  <img src="docs/screenshots/bookmarks.png" width="420" alt="Bookmarks — saved paths, descriptions and pinned items">
+  <img src="docs/screenshots/copy-history.png" width="420" alt="Copy History — colours, swatches and notes">
+</p>
+<p align="center">
+  <img src="docs/screenshots/apps.png" width="420" alt="Apps — every open window with Archicad instances">
+</p>
+
 ## Requirements
 
 - Apple Silicon Mac, macOS 26 or later
@@ -125,7 +135,8 @@ build/Apoché.app/Contents/MacOS/Apoche --quit
 ```
 
 `--query <text>` and `--press <tokens>` drive the same models and key handler
-the app uses. `--reset-onboarding` clears `apoche.onboarded` so the next launch
+the app uses. `APOCHE_DATA_DIR=<dir>` overrides the data folder for
+screenshots/demos without touching your real data. `--reset-onboarding` clears `apoche.onboarded` so the next launch
 shows the first-run window again. `--ask-probe "<prompt>"` runs the Ask AI
 pipeline against `copy-history.json` and prints indices only.
 
